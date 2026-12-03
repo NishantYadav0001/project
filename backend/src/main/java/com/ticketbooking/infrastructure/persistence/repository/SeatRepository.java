@@ -12,6 +12,8 @@ import java.util.List;
 
 public interface SeatRepository extends JpaRepository<Seat, Long> {
 
+    List<Seat> findAllByEventIdOrderByIdAsc(Long eventId);
+
     List<Seat> findAllByEventIdAndIdInOrderByIdAsc(Long eventId, List<Long> ids);
 
     List<Seat> findAllByBookingIdOrderByIdAsc(Long bookingId);

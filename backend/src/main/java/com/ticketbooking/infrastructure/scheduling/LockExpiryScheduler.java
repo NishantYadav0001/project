@@ -1,0 +1,20 @@
+package com.ticketbooking.infrastructure.scheduling;
+
+import com.ticketbooking.application.service.BookingExpiryService;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+@Component
+public class LockExpiryScheduler {
+
+    private final BookingExpiryService bookingExpiryService;
+
+    public LockExpiryScheduler(BookingExpiryService bookingExpiryService) {
+        this.bookingExpiryService = bookingExpiryService;
+    }
+
+    @Scheduled(fixedRate = 10000)
+    public void expireStaleLocks() {
+        bookingExpiryService.expireExpiredBookings();
+    }
+}

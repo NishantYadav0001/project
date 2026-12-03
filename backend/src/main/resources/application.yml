@@ -1,0 +1,25 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: ticket-booking
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/ticketing}
+    username: ${DATABASE_USERNAME:ticket_app}
+    password: ${DATABASE_PASSWORD:ticket_dev_password}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+  sql:
+    init:
+      mode: always
+
+app:
+  redis:
+    address: ${REDIS_URL:redis://localhost:6379}
+  booking:
+    hold-duration: ${BOOKING_HOLD_DURATION:PT5M}
+    checkout-delay: ${BOOKING_CHECKOUT_DELAY:200ms}

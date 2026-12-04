@@ -20,13 +20,12 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
 
     List<Booking> findAllByShowIdOrderByIdAsc(Long showId);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select b from Booking b
             where b.status = :status and b.lockExpiresAt <= :now
             order by b.id asc
             """)
-    List<Booking> findExpiredForUpdate(
+    List<Booking> findExpired(
             @Param("status") BookingStatus status,
             @Param("now") Instant now
     );

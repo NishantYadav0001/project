@@ -10,9 +10,11 @@ import com.ticketbooking.domain.exception.InvalidLockTokenException;
 import com.ticketbooking.domain.exception.InvalidStrategyException;
 import com.ticketbooking.domain.exception.LockAcquisitionInterruptedException;
 import com.ticketbooking.domain.exception.LockExpiredException;
+import com.ticketbooking.domain.exception.PaymentFailedException;
 import com.ticketbooking.domain.exception.SeatAlreadyBookedException;
 import com.ticketbooking.domain.exception.SeatAlreadyLockedException;
 import com.ticketbooking.domain.exception.SeatNotFoundException;
+import com.ticketbooking.domain.exception.ShowNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.http.HttpStatus;
@@ -61,7 +63,11 @@ public class GlobalRestExceptionHandler {
         return error(HttpStatus.NOT_FOUND, exception.getMessage(), request);
     }
 
-    @ExceptionHandler({EventNotFoundException.class, SeatNotFoundException.class})
+    @ExceptionHandler({
+            EventNotFoundException.class,
+            SeatNotFoundException.class,
+            ShowNotFoundException.class
+    })
     public ResponseEntity<ApiError> handleResourceNotFound(
             RuntimeException exception,
             HttpServletRequest request
@@ -99,6 +105,14 @@ public class GlobalRestExceptionHandler {
             HttpServletRequest request
     ) {
         return error(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(PaymentFailedException.class)
+    public ResponseEntity<ApiError> handlePaymentFailed(
+            PaymentFailedException exception,
+            HttpServletRequest request
+    ) {
+        return error(HttpStatus.PAYMENT_REQUIRED, exception.getMessage(), request);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

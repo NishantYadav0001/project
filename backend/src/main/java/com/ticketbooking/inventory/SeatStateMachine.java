@@ -8,6 +8,7 @@ import com.ticketbooking.domain.exception.SeatAlreadyLockedException;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 
 @Component
@@ -58,15 +59,30 @@ public class SeatStateMachine {
         }
     }
 
-    public void expireBooking(Booking booking, List<Seat> seats) {
+    public List<Long> expireBooking(Booking booking, List<Seat> seats) {
+        List<Long> releasedIds = releaseOwnedSeats(booking, seats);
+        booking.setStatus(BookingStatus.EXPIRED);
+        return releasedIds;
+    }
+
+    public List<Long> releaseOwnedSeats(Booking booking, List<Seat> seats) {
+        List<Long> releasedIds = new ArrayList<>();
         for (Seat seat : seats) {
             if (seat.getStatus() == SeatStatus.LOCKED
                     && booking.getUserId().equals(seat.getLockedBy())) {
                 seat.setStatus(SeatStatus.AVAILABLE);
                 seat.setLockedBy(null);
                 seat.setHoldExpiresAt(null);
+                if (seat.getId() != null) {
+                    releasedIds.add(seat.getId());
+                }
             }
         }
-        booking.setStatus(BookingStatus.EXPIRED);
+        return List.copyOf(releasedIds);
+    }
+
+    public void markRefundRequired(Booking booking, String paymentReference) {
+        booking.setStatus(BookingStatus.REFUND_REQUIRED);
+        booking.setPaymentReference(paymentReference);
     }
 }

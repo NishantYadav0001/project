@@ -25,5 +25,13 @@ public interface SeatRepository extends JpaRepository<Seat, Long> {
             @Param("seatIds") List<Long> seatIds
     );
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select s from Seat s
+            where s.id in :seatIds
+            order by s.id asc
+            """)
+    List<Seat> findAllByIdsForUpdate(@Param("seatIds") List<Long> seatIds);
+
     long countByShowIdAndStatus(Long showId, SeatStatus status);
 }

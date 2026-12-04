@@ -17,6 +17,7 @@ import com.ticketbooking.domain.exception.InvalidBookingRequestException;
 import com.ticketbooking.domain.exception.InvalidLockTokenException;
 import com.ticketbooking.domain.exception.LockExpiredException;
 import com.ticketbooking.infrastructure.persistence.IdempotencyKeyLock;
+import com.ticketbooking.notification.BookingConfirmedEventPublisher;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +36,7 @@ public class BookingConfirmationServiceImpl implements BookingConfirmationServic
     private final IdempotencyKeyLock idempotencyKeyLock;
     private final SeatStateMachine stateTransitions;
     private final SeatUpdatePublisher seatUpdatePublisher;
+    private final BookingConfirmedEventPublisher bookingConfirmedEventPublisher;
     private final Duration checkoutDelay;
 
     public BookingConfirmationServiceImpl(
@@ -44,6 +46,7 @@ public class BookingConfirmationServiceImpl implements BookingConfirmationServic
             IdempotencyKeyLock idempotencyKeyLock,
             SeatStateMachine stateTransitions,
             SeatUpdatePublisher seatUpdatePublisher,
+            BookingConfirmedEventPublisher bookingConfirmedEventPublisher,
             @Value("${app.booking.checkout-delay:200ms}") Duration checkoutDelay
     ) {
         this.bookingRepository = bookingRepository;
@@ -52,6 +55,7 @@ public class BookingConfirmationServiceImpl implements BookingConfirmationServic
         this.idempotencyKeyLock = idempotencyKeyLock;
         this.stateTransitions = stateTransitions;
         this.seatUpdatePublisher = seatUpdatePublisher;
+        this.bookingConfirmedEventPublisher = bookingConfirmedEventPublisher;
         this.checkoutDelay = checkoutDelay;
     }
 
@@ -108,6 +112,9 @@ public class BookingConfirmationServiceImpl implements BookingConfirmationServic
         Long eventId = booking.getShow().getEvent().getId();
         List<Long> confirmedSeatIds = seats.stream().map(Seat::getId).toList();
         seatUpdatePublisher.publishAfterCommit(eventId, "CONFIRMED", confirmedSeatIds);
+        bookingConfirmedEventPublisher.publish(
+                booking.getId(), eventId, confirmedSeatIds, confirmedAt
+        );
         return new BookingConfirmationResponse(
                 booking.getId(),
                 booking.getStatus(),

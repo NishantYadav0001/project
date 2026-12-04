@@ -133,7 +133,7 @@
                 <option value="OPTIMISTIC">OPTIMISTIC — JPA @Version Conflict</option>
               </select>
               <span class="text-xs text-slate-400">
-                Sent via <code class="rounded bg-slate-800 px-1.5 py-0.5 text-slate-200">POST /api/bookings/lock?strategy=...</code>
+                Sent via the <code class="rounded bg-slate-800 px-1.5 py-0.5 text-slate-200">X-Lock-Strategy</code> header
               </span>
             </div>
 
@@ -227,7 +227,7 @@
 
           <!-- Empty / Loading State -->
           <div id="gridPlaceholder" class="hidden py-12 text-center text-sm text-slate-400">
-            Waiting for live seat inventory from <code class="text-slate-300">GET /api/events/1/seats</code>…
+            Waiting for live seat inventory from <code class="text-slate-300">GET /api/shows/1/seats</code>…
           </div>
         </section>
 
@@ -252,7 +252,7 @@
                 </div>
                 <p id="selectedSeatNumbers" class="mt-2 font-mono text-sm font-semibold text-white"></p>
                 <p class="mt-1.5 text-[11px] text-slate-400">
-                  Sorted ascending before calling <code class="text-slate-300">/api/bookings/lock</code>.
+                  Sorted ascending before reserving with the selected concurrency strategy.
                 </p>
               </div>
 
@@ -297,6 +297,13 @@
               >
                 Confirm Booking
               </button>
+              <button
+                id="releaseBookingBtn"
+                type="button"
+                class="w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60"
+              >
+                Release Hold
+              </button>
 
               <p class="text-center text-[11px] text-slate-400">
                 Protected with per-checkout <code class="text-slate-300">Idempotency-Key</code>
@@ -317,6 +324,7 @@
     <script>
       (() => {
         const EVENT_ID = 1;
+        const SHOW_ID = 1;
         const POLL_INTERVAL_MS = 2000;
         const MAX_SSE_ERRORS = 3;
         const SESSION_USER_KEY = 'ticketbooking.session.userId';
@@ -331,6 +339,8 @@
         let activeStrategy = 'REDIS';
         let currentHold = loadHoldFromSession();
         let isSubmitting = false;
+        let pendingReserveKey = null;
+        let pendingReserveRequest = null;
 
         let sseSource = null;
         let sseConnected = false;
@@ -379,6 +389,7 @@
         const holdSeatNumbers = document.getElementById('holdSeatNumbers');
         const countdownEl = document.getElementById('countdownTimer');
         const confirmBookingBtn = document.getElementById('confirmBookingBtn');
+        const releaseBookingBtn = document.getElementById('releaseBookingBtn');
 
         const receiptPanel = document.getElementById('receiptPanel');
         const receiptSummary = document.getElementById('receiptSummary');
@@ -411,9 +422,42 @@
             if (!parsed || !parsed.bookingId || !parsed.lockToken || !Array.isArray(parsed.seatIds)) {
               return null;
             }
-            return parsed;
+            return {
+              ...parsed,
+              lockExpiresAt: parsed.lockExpiresAt || parsed.expiresAt,
+              confirmIdempotencyKey:
+                parsed.confirmIdempotencyKey || parsed.idempotencyKey || crypto.randomUUID(),
+            };
           } catch {
             return null;
+          }
+        }
+
+        async function handleReleaseBooking() {
+          if (isSubmitting || !currentHold) return;
+          isSubmitting = true;
+          releaseBookingBtn.textContent = 'Releasing…';
+          renderAll();
+
+          try {
+            await apiJson(`/api/bookings/${currentHold.bookingId}/release`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ userId: userIdInput.value.trim() }),
+            });
+            const seatLabels = currentHold.seatIds
+              .map((id) => seats.find((seat) => seat.id === id)?.seatNumber || `#${id}`)
+              .join(', ');
+            saveHoldToSession(null);
+            showToast('Hold Released', `Seats ${seatLabels} are available again.`, 'success');
+            await fetchBackendState();
+          } catch (error) {
+            showToast('Release Failed', error.message, 'error');
+            await fetchBackendState();
+          } finally {
+            isSubmitting = false;
+            releaseBookingBtn.textContent = 'Release Hold';
+            renderAll();
           }
         }
 
@@ -490,7 +534,7 @@
         async function fetchBackendState() {
           try {
             const [fetchedSeats, fetchedStats] = await Promise.all([
-              apiJson(`/api/events/${EVENT_ID}/seats`),
+              apiJson(`/api/shows/${SHOW_ID}/seats`),
               apiJson('/api/admin/stats'),
             ]);
             applyBackendData(fetchedSeats, fetchedStats);
@@ -542,7 +586,9 @@
           // Drop any selected seat that is no longer AVAILABLE
           for (const id of [...selectedSeatIds]) {
             const seat = seatMap.get(id);
-            if (!seat || seat.status !== 'AVAILABLE') {
+            const awaitingReservation = pendingReserveRequest
+              && pendingReserveRequest.seatIds.includes(id);
+            if (!seat || (seat.status !== 'AVAILABLE' && !awaitingReservation)) {
               selectedSeatIds.delete(id);
             }
           }
@@ -600,6 +646,8 @@
 
             if (!disabled) {
               btn.addEventListener('click', () => {
+                pendingReserveKey = null;
+                pendingReserveRequest = null;
                 if (selectedSeatIds.has(seat.id)) {
                   selectedSeatIds.delete(seat.id);
                 } else {
@@ -646,6 +694,7 @@
               .map((id) => seatMap.get(id) || `#${id}`);
             holdSeatNumbers.textContent = labels.join(', ');
             confirmBookingBtn.disabled = isSubmitting;
+            releaseBookingBtn.disabled = isSubmitting;
             updateCountdownDisplay();
             return;
           }
@@ -705,34 +754,41 @@
         async function handleLockSeats() {
           if (isSubmitting || currentHold || selectedSeatIds.size === 0) return;
 
-          const sortedSeatIds = [...selectedSeatIds].sort((a, b) => a - b);
+          if (!pendingReserveRequest) {
+            pendingReserveRequest = {
+              showId: SHOW_ID,
+              seatIds: [...selectedSeatIds].sort((a, b) => a - b),
+              userId: userIdInput.value.trim(),
+            };
+          }
           const strategy = activeStrategy;
+          pendingReserveKey = pendingReserveKey || crypto.randomUUID();
           isSubmitting = true;
           lockSeatsBtn.textContent = 'Acquiring Lock…';
           renderSeatGrid();
           renderCheckoutPanel();
 
           try {
-            const response = await apiJson(
-              `/api/bookings/lock?strategy=${encodeURIComponent(strategy)}`,
-              {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  eventId: EVENT_ID,
-                  seatIds: sortedSeatIds,
-                }),
+            const response = await apiJson('/api/bookings/reserve', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Idempotency-Key': pendingReserveKey,
+                'X-Lock-Strategy': strategy,
               },
-            );
+              body: JSON.stringify(pendingReserveRequest),
+            });
 
             saveHoldToSession({
               bookingId: response.bookingId,
               lockToken: response.lockToken,
-              lockExpiresAt: response.lockExpiresAt,
+              lockExpiresAt: response.expiresAt,
               seatIds: [...response.seatIds].sort((a, b) => a - b),
-              strategy: response.strategy || strategy,
-              idempotencyKey: crypto.randomUUID(),
+              strategy,
+              confirmIdempotencyKey: crypto.randomUUID(),
             });
+            pendingReserveKey = null;
+            pendingReserveRequest = null;
             selectedSeatIds.clear();
             showToast(
               'Seats Locked',
@@ -741,6 +797,10 @@
             );
             await fetchBackendState();
           } catch (error) {
+            if (error.status && error.status < 500) {
+              pendingReserveKey = null;
+              pendingReserveRequest = null;
+            }
             if (error.status === 409) {
               showToast('409 Conflict — Race Lost', error.message, 'conflict');
             } else {
@@ -763,17 +823,19 @@
           renderCheckoutPanel();
 
           try {
-            const confirmation = await apiJson('/api/bookings/confirm', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Idempotency-Key': currentHold.idempotencyKey,
+            const confirmation = await apiJson(
+              `/api/bookings/${currentHold.bookingId}/confirm`,
+              {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Idempotency-Key': currentHold.confirmIdempotencyKey,
+                },
+                body: JSON.stringify({
+                  userId: userIdInput.value.trim(),
+                }),
               },
-              body: JSON.stringify({
-                bookingId: currentHold.bookingId,
-                lockToken: currentHold.lockToken,
-              }),
-            });
+            );
 
             const seatMap = new Map(seats.map((s) => [s.id, s.seatNumber]));
             const confirmedLabels = (confirmation.seatIds || currentHold.seatIds)
@@ -783,7 +845,7 @@
             saveHoldToSession(null);
             receiptPanel.classList.remove('hidden');
             receiptSummary.textContent = `Booking #${confirmation.bookingId} · Seats ${confirmedLabels}`;
-            receiptTime.textContent = `Confirmed at ${new Date(confirmation.confirmedAt).toLocaleTimeString()} by ${userIdInput.value}`;
+            receiptTime.textContent = `Confirmed at ${new Date(confirmation.updatedAt).toLocaleTimeString()} by ${userIdInput.value}`;
 
             showToast('Booking Confirmed', `Seats ${confirmedLabels} booked successfully.`, 'success');
             await fetchBackendState();
@@ -962,6 +1024,7 @@
         retryFetchBtn.addEventListener('click', fetchBackendState);
         lockSeatsBtn.addEventListener('click', handleLockSeats);
         confirmBookingBtn.addEventListener('click', handleConfirmBooking);
+        releaseBookingBtn.addEventListener('click', handleReleaseBooking);
 
         window.addEventListener('beforeunload', () => {
           if (sseSource) sseSource.close();

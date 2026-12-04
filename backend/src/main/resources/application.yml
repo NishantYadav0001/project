@@ -28,3 +28,14 @@ app:
   booking:
     hold-duration: ${BOOKING_HOLD_DURATION:PT5M}
     checkout-delay: ${BOOKING_CHECKOUT_DELAY:200ms}
+    default-lock-strategy: ${BOOKING_LOCK_STRATEGY:REDIS}
+  locking:
+    wait-time: ${SEAT_LOCK_WAIT_TIME:PT2S}
+    redis-lease: ${SEAT_LOCK_REDIS_LEASE:PT10S}
+  payment:
+    delay: ${MOCK_PAYMENT_DELAY:200ms}
+  event-cache:
+    ttl: ${EVENT_CATALOG_CACHE_TTL:PT5M}
+  sse:
+    timeout: ${SSE_EMITTER_TIMEOUT:PT30M}
+    heartbeat-interval: ${SSE_HEARTBEAT_INTERVAL:15000}

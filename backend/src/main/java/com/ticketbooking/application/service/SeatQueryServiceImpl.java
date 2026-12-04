@@ -5,6 +5,7 @@ import com.ticketbooking.event.EventRepository;
 import com.ticketbooking.event.ShowRepository;
 import com.ticketbooking.inventory.SeatRepository;
 import com.ticketbooking.domain.exception.EventNotFoundException;
+import com.ticketbooking.domain.exception.ShowNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,6 +39,21 @@ public class SeatQueryServiceImpl implements SeatQueryService {
                         "Event " + eventId + " has no scheduled show."
                 ))
                 .getId();
+        return seatRepository.findAllByShowIdOrderByIdAsc(showId).stream()
+                .map(seat -> new SeatView(
+                        seat.getId(),
+                        seat.getSeatNumber(),
+                        seat.getStatus()
+                ))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SeatView> getSeatsForShow(Long showId) {
+        if (!showRepository.existsById(showId)) {
+            throw new ShowNotFoundException("Show " + showId + " was not found.");
+        }
         return seatRepository.findAllByShowIdOrderByIdAsc(showId).stream()
                 .map(seat -> new SeatView(
                         seat.getId(),

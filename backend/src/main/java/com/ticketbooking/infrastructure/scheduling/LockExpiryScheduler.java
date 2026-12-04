@@ -13,7 +13,7 @@ public class LockExpiryScheduler {
         this.bookingExpiryService = bookingExpiryService;
     }
 
-    @Scheduled(fixedRate = 10000)
+    @Scheduled(fixedRate = 30000)
     public void expireStaleLocks() {
         bookingExpiryService.expireExpiredBookings();
     }

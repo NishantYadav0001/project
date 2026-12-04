@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 @Service
 public class BookingExpiryServiceImpl implements BookingExpiryService {
@@ -43,7 +44,7 @@ public class BookingExpiryServiceImpl implements BookingExpiryService {
     @Override
     @Transactional
     public int expireExpiredBookings() {
-        List<Booking> expiredBookings = bookingRepository.findExpiredForUpdate(
+        List<Booking> expiredBookings = bookingRepository.findExpired(
                 BookingStatus.PENDING,
                 Instant.now()
         );
@@ -52,25 +53,46 @@ public class BookingExpiryServiceImpl implements BookingExpiryService {
         }
 
         Map<Long, List<Long>> releasedSeatsByEvent = new LinkedHashMap<>();
-        for (Booking booking : expiredBookings) {
-            Long eventId = booking.getShow().getEvent().getId();
+        int expiredCount = 0;
+        for (Booking candidate : expiredBookings) {
             List<BookingSeat> claims =
-                    bookingSeatRepository.findActiveClaimsByBookingId(booking.getId());
-            List<Seat> seats = claims.stream().map(BookingSeat::getSeat).toList();
-            List<Long> releasedSeatIds = seats.stream().map(Seat::getId).toList();
-            stateTransitions.expireBooking(booking, seats);
-            seatRepository.saveAll(seats);
-            claims.forEach(claim -> claim.release(Instant.now()));
+                    bookingSeatRepository.findActiveClaimsByBookingId(candidate.getId());
+            List<Long> seatIds = claims.stream()
+                    .map(claim -> claim.getSeat().getId())
+                    .sorted()
+                    .toList();
+            List<Seat> seats = seatIds.isEmpty()
+                    ? List.of()
+                    : seatRepository.findAllByIdsForUpdate(seatIds);
+            Optional<Booking> lockedBooking =
+                    bookingRepository.findByIdForUpdate(candidate.getId());
+            Instant now = Instant.now();
+            if (lockedBooking.isEmpty()) {
+                continue;
+            }
+            Booking booking = lockedBooking.get();
+            if (booking.getStatus() != BookingStatus.PENDING
+                    || booking.getLockExpiresAt().isAfter(now)) {
+                continue;
+            }
+            claims = bookingSeatRepository.findActiveClaimsByBookingId(booking.getId());
+            Long eventId = booking.getShow().getEvent().getId();
+            List<Long> releasedSeatIds = stateTransitions.expireBooking(booking, seats);
+            seatRepository.saveAllAndFlush(seats);
+            claims.forEach(claim -> claim.release(now));
             bookingSeatRepository.saveAll(claims);
-            releasedSeatsByEvent
-                    .computeIfAbsent(eventId, ignored -> new ArrayList<>())
-                    .addAll(releasedSeatIds);
+            bookingRepository.saveAndFlush(booking);
+            if (!releasedSeatIds.isEmpty()) {
+                releasedSeatsByEvent
+                        .computeIfAbsent(eventId, ignored -> new ArrayList<>())
+                        .addAll(releasedSeatIds);
+            }
+            expiredCount++;
         }
-        bookingRepository.saveAll(expiredBookings);
 
         releasedSeatsByEvent.forEach((eventId, seatIds) ->
                 seatUpdatePublisher.publishAfterCommit(eventId, "EXPIRED", seatIds)
         );
-        return expiredBookings.size();
+        return expiredCount;
     }
 }

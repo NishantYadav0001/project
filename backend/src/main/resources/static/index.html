@@ -1,288 +1,967 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#0b1220">
-    <title>Seat booking demo</title>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Event #1 · Concurrent Seat Booking</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
       body {
         background:
-          radial-gradient(ellipse at 12% 0%, rgba(37, 99, 235, .16), transparent 34rem),
-          #0b1220;
+          radial-gradient(circle at 15% 0%, rgba(37, 99, 235, 0.14), transparent 36rem),
+          radial-gradient(circle at 85% 10%, rgba(16, 185, 129, 0.08), transparent 30rem),
+          #090d16;
       }
-      button:focus-visible, select:focus-visible {
+      .seat-btn:focus-visible,
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible {
         outline: 2px solid #60a5fa;
-        outline-offset: 3px;
+        outline-offset: 2px;
       }
     </style>
   </head>
-  <body class="min-h-screen text-slate-100 antialiased">
-    <main class="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:py-12">
-      <header class="mb-8 flex flex-wrap items-end justify-between gap-5">
-        <div>
-          <p class="mb-2 text-xs font-semibold uppercase tracking-[.24em] text-blue-300">Live concurrency demo</p>
-          <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">Choose your seats</h1>
-          <p class="mt-2 max-w-xl text-sm leading-6 text-slate-400">
-            Reserve available seats, then confirm your booking before the five-minute hold expires.
-          </p>
-        </div>
-        <label class="flex flex-col gap-2 text-xs font-medium text-slate-400">
-          Lock strategy
-          <select id="strategy" class="min-w-52 rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-slate-100">
-            <option value="OPTIMISTIC">Optimistic locking</option>
-            <option value="PESSIMISTIC">Pessimistic locking</option>
-            <option value="REDIS">Redis distributed lock</option>
-          </select>
-        </label>
-      </header>
+  <body class="min-h-screen text-slate-100 antialiased selection:bg-blue-500/30">
+    <!-- Toast Container -->
+    <div
+      id="toastContainer"
+      aria-live="polite"
+      class="pointer-events-none fixed right-4 top-4 z-50 flex w-full max-w-sm flex-col gap-2.5"
+    ></div>
 
-      <section aria-label="Seat statistics" class="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
-          <p class="text-xs text-slate-400">Available</p>
-          <p id="availableCount" class="mt-1 text-2xl font-semibold text-emerald-300">—</p>
-        </div>
-        <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
-          <p class="text-xs text-slate-400">Locked</p>
-          <p id="lockedCount" class="mt-1 text-2xl font-semibold text-amber-300">—</p>
-        </div>
-        <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
-          <p class="text-xs text-slate-400">Booked</p>
-          <p id="bookedCount" class="mt-1 text-2xl font-semibold text-rose-300">—</p>
-        </div>
-        <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
-          <p class="text-xs text-slate-400">Total seats</p>
-          <p id="totalCount" class="mt-1 text-2xl font-semibold text-slate-100">—</p>
-        </div>
-      </section>
-
-      <section class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div class="rounded-3xl border border-slate-800 bg-slate-900/70 p-5 shadow-2xl shadow-black/20 sm:p-7">
-          <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
+    <!-- Top Header & Live Stats -->
+    <header class="border-b border-slate-800/80 bg-slate-950/75 backdrop-blur-md">
+      <div class="mx-auto max-w-7xl px-4 py-4 sm:px-6">
+        <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <!-- Brand + SSE Indicator -->
+          <div class="flex flex-wrap items-center gap-3">
+            <div class="flex h-10 w-10 items-center justify-center rounded-xl border border-blue-500/30 bg-blue-500/15 text-blue-300">
+              <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 5v2m0 4v2m0 4v2M5 5a2 2 0 00-2 2v3a2 2 0 110 4v3a2 2 0 002 2h14a2 2 0 002-2v-3a2 2 0 110-4V7a2 2 0 00-2-2H5z" />
+              </svg>
+            </div>
             <div>
-              <h2 class="font-semibold">Event 1 · Main hall</h2>
-              <p class="mt-1 text-xs text-slate-400">Select one or more green seats</p>
-            </div>
-            <div class="flex flex-wrap gap-4 text-xs text-slate-400" aria-label="Seat status legend">
-              <span class="flex items-center gap-2"><i class="h-2.5 w-2.5 rounded-full bg-emerald-400"></i>Available</span>
-              <span class="flex items-center gap-2"><i class="h-2.5 w-2.5 rounded-full bg-amber-400"></i>Locked</span>
-              <span class="flex items-center gap-2"><i class="h-2.5 w-2.5 rounded-full bg-rose-400"></i>Booked</span>
+              <div class="flex items-center gap-2.5">
+                <h1 class="text-lg font-bold tracking-tight text-white sm:text-xl">
+                  Concurrent Ticket Booking
+                </h1>
+                <span
+                  id="sseBadge"
+                  class="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-300"
+                >
+                  <span id="sseDot" class="h-2 w-2 animate-pulse rounded-full bg-amber-400"></span>
+                  <span id="sseLabel">Reconnecting</span>
+                </span>
+              </div>
+              <p class="text-xs text-slate-400">
+                Event #1 · Main Auditorium · Strategy:
+                <span id="activeStrategyPill" class="font-semibold text-blue-300">REDIS</span>
+              </p>
             </div>
           </div>
 
-          <div class="mb-7 rounded-xl border border-slate-700/70 bg-slate-800/60 py-2 text-center text-[10px] font-semibold uppercase tracking-[.35em] text-slate-400">
-            Stage
+          <!-- Session User + Live Stats + Evaluator Toggle -->
+          <div class="flex flex-wrap items-center gap-3">
+            <!-- Independent sessionStorage User ID -->
+            <label class="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/90 px-3 py-1.5 text-xs text-slate-400">
+              <span class="font-medium text-slate-400">Buyer</span>
+              <input
+                id="userIdInput"
+                type="text"
+                maxlength="32"
+                aria-label="Current session buyer ID"
+                class="w-28 bg-transparent font-mono text-xs font-semibold text-slate-100 focus:outline-none"
+              />
+            </label>
+
+            <!-- Live Stats Counters -->
+            <div class="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/90 px-3 py-1.5 text-xs">
+              <div class="flex items-center gap-1.5 px-1.5">
+                <span class="h-2 w-2 rounded-full bg-emerald-400"></span>
+                <span class="text-slate-400">Available</span>
+                <span id="statAvailable" class="font-mono font-bold text-emerald-300">—</span>
+              </div>
+              <span class="text-slate-700">|</span>
+              <div class="flex items-center gap-1.5 px-1.5">
+                <span class="h-2 w-2 rounded-full bg-amber-400"></span>
+                <span class="text-slate-400">Locked</span>
+                <span id="statLocked" class="font-mono font-bold text-amber-300">—</span>
+              </div>
+              <span class="text-slate-700">|</span>
+              <div class="flex items-center gap-1.5 px-1.5">
+                <span class="h-2 w-2 rounded-full bg-rose-400"></span>
+                <span class="text-slate-400">Booked</span>
+                <span id="statBooked" class="font-mono font-bold text-rose-300">—</span>
+              </div>
+            </div>
+
+            <!-- Collapsible Evaluator / Benchmark Mode Toggle -->
+            <button
+              id="evaluatorToggleBtn"
+              type="button"
+              aria-expanded="false"
+              aria-controls="evaluatorPanel"
+              class="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:border-slate-500 hover:bg-slate-800"
+            >
+              <svg class="h-3.5 w-3.5 text-blue-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+              </svg>
+              Evaluator / Benchmark Mode
+              <svg id="evaluatorChevron" class="h-3.5 w-3.5 text-slate-400 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
           </div>
-          <div id="seatGrid" class="grid grid-cols-5 gap-2.5 sm:grid-cols-10 sm:gap-3" aria-live="polite"></div>
-          <p id="lastUpdated" class="mt-5 text-right text-[11px] text-slate-500">Connecting to booking API…</p>
         </div>
 
-        <aside class="flex flex-col rounded-3xl border border-slate-800 bg-slate-900/70 p-5 shadow-2xl shadow-black/20 sm:p-6">
-          <h2 class="font-semibold">Your booking</h2>
-          <p id="selectionSummary" class="mt-2 text-sm leading-6 text-slate-400">Choose available seats to begin.</p>
-          <div id="bookingDetails" class="mt-4 hidden rounded-xl border border-blue-900/70 bg-blue-950/40 p-4 text-sm">
-            <p class="font-medium text-blue-200">Seats held for you</p>
-            <p id="bookingSeatList" class="mt-1 text-slate-300"></p>
-            <p id="bookingExpiry" class="mt-2 text-xs text-slate-400"></p>
+        <!-- Collapsible Evaluator / Benchmark Drawer -->
+        <div
+          id="evaluatorPanel"
+          class="mt-4 hidden rounded-2xl border border-slate-800 bg-slate-900/90 p-4"
+        >
+          <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div class="flex flex-wrap items-center gap-3">
+              <label for="strategySelect" class="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Concurrency Strategy
+              </label>
+              <select
+                id="strategySelect"
+                class="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs font-medium text-slate-100"
+              >
+                <option value="REDIS" selected>REDIS — Distributed Lock (Recommended Default)</option>
+                <option value="PESSIMISTIC">PESSIMISTIC — SELECT ... FOR UPDATE</option>
+                <option value="OPTIMISTIC">OPTIMISTIC — JPA @Version Conflict</option>
+              </select>
+              <span class="text-xs text-slate-400">
+                Sent via <code class="rounded bg-slate-800 px-1.5 py-0.5 text-slate-200">POST /api/bookings/lock?strategy=...</code>
+              </span>
+            </div>
+
+            <div class="flex items-center gap-2.5">
+              <button
+                id="refreshNowBtn"
+                type="button"
+                class="rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-700"
+              >
+                Refresh Seats
+              </button>
+              <button
+                id="resetEventBtn"
+                type="button"
+                class="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Reset Event
+              </button>
+            </div>
           </div>
-          <div class="mt-auto space-y-3 pt-8">
-            <button id="lockButton" type="button" class="w-full rounded-xl bg-blue-500 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400">
-              Lock selected seats
-            </button>
-            <button id="confirmButton" type="button" class="hidden w-full rounded-xl bg-emerald-500 px-4 py-3 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-wait disabled:opacity-60">
-              Confirm booking
-            </button>
-            <p id="statusMessage" role="status" aria-live="polite" class="min-h-5 text-xs leading-5 text-slate-400"></p>
+        </div>
+      </div>
+    </header>
+
+    <!-- Error Banner (shown only on API failures; never falls back to mock data) -->
+    <div id="errorBanner" class="mx-auto mt-4 hidden max-w-7xl px-4 sm:px-6">
+      <div class="flex items-center justify-between gap-3 rounded-2xl border border-rose-500/40 bg-rose-950/60 px-4 py-3 text-sm text-rose-200">
+        <div class="flex items-center gap-2.5">
+          <svg class="h-4 w-4 shrink-0 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <span id="errorBannerText">Unable to load live seat data from backend.</span>
+        </div>
+        <button
+          id="retryFetchBtn"
+          type="button"
+          class="shrink-0 rounded-lg border border-rose-400/40 bg-rose-500/20 px-3 py-1 text-xs font-semibold text-rose-100 hover:bg-rose-500/30"
+        >
+          Retry
+        </button>
+      </div>
+    </div>
+
+    <!-- Main Workspace -->
+    <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:py-8">
+      <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <!-- Theater Seat Map Card -->
+        <section class="rounded-3xl border border-slate-800/90 bg-slate-900/60 p-5 shadow-2xl shadow-black/30 sm:p-7">
+          <div class="mb-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 class="text-base font-semibold text-white">Theater Seat Map</h2>
+              <p id="syncHint" class="mt-0.5 text-xs text-slate-400">
+                Fetching seats from backend…
+              </p>
+            </div>
+
+            <!-- 4-Color Legend -->
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-300" aria-label="Seat legend">
+              <span class="inline-flex items-center gap-1.5">
+                <span class="h-2.5 w-2.5 rounded-full bg-emerald-400"></span>
+                Available
+              </span>
+              <span class="inline-flex items-center gap-1.5">
+                <span class="h-2.5 w-2.5 rounded-full bg-blue-400"></span>
+                Selected / Locked by me
+              </span>
+              <span class="inline-flex items-center gap-1.5">
+                <span class="h-2.5 w-2.5 rounded-full bg-amber-400"></span>
+                Locked by others
+              </span>
+              <span class="inline-flex items-center gap-1.5">
+                <span class="h-2.5 w-2.5 rounded-full bg-rose-400"></span>
+                Booked
+              </span>
+            </div>
+          </div>
+
+          <!-- Stage Banner -->
+          <div class="mb-7">
+            <div class="mx-auto max-w-xl rounded-b-2xl border border-t-0 border-blue-400/30 bg-gradient-to-b from-blue-500/20 to-slate-800/40 py-2.5 text-center text-[11px] font-semibold uppercase tracking-[0.4em] text-blue-200 shadow-lg shadow-blue-950/40">
+              Stage · Screen
+            </div>
+          </div>
+
+          <!-- Seat Grid -->
+          <div
+            id="seatGrid"
+            class="grid grid-cols-5 gap-2.5 sm:grid-cols-10 sm:gap-3"
+            aria-live="polite"
+          ></div>
+
+          <!-- Empty / Loading State -->
+          <div id="gridPlaceholder" class="hidden py-12 text-center text-sm text-slate-400">
+            Waiting for live seat inventory from <code class="text-slate-300">GET /api/events/1/seats</code>…
+          </div>
+        </section>
+
+        <!-- Sticky Two-Phase Checkout Panel -->
+        <aside class="lg:sticky lg:top-6 lg:self-start">
+          <div class="flex flex-col rounded-3xl border border-slate-800/90 bg-slate-900/80 p-5 shadow-2xl shadow-black/30 sm:p-6">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-base font-semibold text-white">Checkout</h2>
+              <span id="checkoutUserBadge" class="rounded-lg border border-slate-700 bg-slate-950 px-2 py-0.5 font-mono text-[11px] text-slate-300"></span>
+            </div>
+
+            <!-- Phase 1: Seat Selection Summary -->
+            <div id="selectionPanel" class="mt-4 space-y-4">
+              <p id="selectionEmptyText" class="text-sm leading-6 text-slate-400">
+                Select one or more <span class="font-medium text-emerald-300">available</span> seats on the map to acquire a 5-minute lock.
+              </p>
+
+              <div id="selectionSummaryBox" class="hidden rounded-2xl border border-blue-500/30 bg-blue-950/30 p-4">
+                <div class="flex items-center justify-between text-xs text-blue-200">
+                  <span class="font-semibold uppercase tracking-wider">Selected Seats</span>
+                  <span id="selectedCountBadge" class="rounded-full bg-blue-500/20 px-2 py-0.5 font-mono font-semibold">0</span>
+                </div>
+                <p id="selectedSeatNumbers" class="mt-2 font-mono text-sm font-semibold text-white"></p>
+                <p class="mt-1.5 text-[11px] text-slate-400">
+                  Sorted ascending before calling <code class="text-slate-300">/api/bookings/lock</code>.
+                </p>
+              </div>
+
+              <button
+                id="lockSeatsBtn"
+                type="button"
+                disabled
+                class="w-full rounded-xl bg-blue-500 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-500/20 transition hover:bg-blue-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500 disabled:shadow-none"
+              >
+                Lock Selected Seats
+              </button>
+            </div>
+
+            <!-- Phase 2: Active Hold & Confirmation -->
+            <div id="activeHoldPanel" class="mt-4 hidden space-y-4">
+              <div class="rounded-2xl border border-blue-500/40 bg-blue-950/40 p-4">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-semibold uppercase tracking-wider text-blue-200">
+                    Active Seat Hold
+                  </span>
+                  <span id="holdStrategyBadge" class="rounded-md bg-blue-500/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-blue-200">
+                    REDIS
+                  </span>
+                </div>
+
+                <p class="mt-2 text-xs text-slate-400">
+                  Booking <span id="holdBookingId" class="font-mono font-semibold text-slate-200">#—</span>
+                </p>
+                <p id="holdSeatNumbers" class="mt-1.5 font-mono text-sm font-semibold text-white"></p>
+
+                <!-- Ticking Countdown Timer -->
+                <div class="mt-3 flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-2">
+                  <span class="text-xs text-slate-400">Hold expires in</span>
+                  <span id="countdownTimer" class="font-mono text-base font-bold text-emerald-300">05:00</span>
+                </div>
+              </div>
+
+              <button
+                id="confirmBookingBtn"
+                type="button"
+                class="w-full rounded-xl bg-emerald-500 px-4 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:cursor-wait disabled:opacity-60"
+              >
+                Confirm Booking
+              </button>
+
+              <p class="text-center text-[11px] text-slate-400">
+                Protected with per-checkout <code class="text-slate-300">Idempotency-Key</code>
+              </p>
+            </div>
+
+            <!-- Last Confirmed Receipt -->
+            <div id="receiptPanel" class="mt-4 hidden rounded-2xl border border-emerald-500/30 bg-emerald-950/30 p-4">
+              <p class="text-xs font-semibold uppercase tracking-wider text-emerald-300">Last Confirmed</p>
+              <p id="receiptSummary" class="mt-1.5 text-sm font-medium text-white"></p>
+              <p id="receiptTime" class="mt-1 text-xs text-slate-400"></p>
+            </div>
           </div>
         </aside>
-      </section>
+      </div>
     </main>
 
     <script>
-      const eventId = 1;
-      const selectedSeatIds = new Set();
-      let seats = [];
-      let currentBooking = null;
-      let busy = false;
+      (() => {
+        const EVENT_ID = 1;
+        const POLL_INTERVAL_MS = 3000;
+        const SSE_RETRY_MS = 10000;
+        const SESSION_USER_KEY = 'ticketbooking.session.userId';
+        const SESSION_HOLD_KEY = `ticketbooking.session.hold.event.${EVENT_ID}`;
+        const VALID_STRATEGIES = new Set(['REDIS', 'PESSIMISTIC', 'OPTIMISTIC']);
 
-      const seatGrid = document.getElementById('seatGrid');
-      const lockButton = document.getElementById('lockButton');
-      const confirmButton = document.getElementById('confirmButton');
-      const statusMessage = document.getElementById('statusMessage');
+        // --- State (strictly sourced from backend + per-tab sessionStorage) ---
+        let seats = [];
+        let stats = { available: 0, locked: 0, booked: 0, total: 0 };
+        let hasLoadedOnce = false;
+        let selectedSeatIds = new Set();
+        let activeStrategy = 'REDIS';
+        let currentHold = loadHoldFromSession();
+        let isSubmitting = false;
 
-      async function request(url, options) {
-        const response = await fetch(url, options);
-        const body = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          const error = new Error(body.message || `Request failed (${response.status})`);
-          error.status = response.status;
-          throw error;
-        }
-        return body;
-      }
+        let sseSource = null;
+        let sseConnected = false;
+        let pollTimer = null;
+        let sseReconnectTimer = null;
+        let countdownTimer = null;
 
-      async function refresh() {
-        try {
-          const [seatData, stats] = await Promise.all([
-            request(`/api/events/${eventId}/seats`),
-            request('/api/admin/stats'),
-          ]);
-          seats = seatData;
-          document.getElementById('availableCount').textContent = stats.available;
-          document.getElementById('lockedCount').textContent = stats.locked;
-          document.getElementById('bookedCount').textContent = stats.booked;
-          document.getElementById('totalCount').textContent = stats.total;
-          renderSeats();
-          document.getElementById('lastUpdated').textContent =
-            `Live status · updated ${new Date().toLocaleTimeString()}`;
-        } catch (error) {
-          statusMessage.textContent = error.message;
-          statusMessage.className = 'min-h-5 text-xs leading-5 text-rose-300';
-          document.getElementById('lastUpdated').textContent = 'Could not reach booking API';
-        }
-      }
+        // --- DOM Refs ---
+        const toastContainer = document.getElementById('toastContainer');
+        const sseBadge = document.getElementById('sseBadge');
+        const sseDot = document.getElementById('sseDot');
+        const sseLabel = document.getElementById('sseLabel');
+        const activeStrategyPill = document.getElementById('activeStrategyPill');
+        const userIdInput = document.getElementById('userIdInput');
+        const checkoutUserBadge = document.getElementById('checkoutUserBadge');
 
-      function renderSeats() {
-        seatGrid.replaceChildren();
-        for (const seat of seats) {
-          const isSelected = selectedSeatIds.has(seat.id);
-          const button = document.createElement('button');
-          button.type = 'button';
-          button.textContent = seat.seatNumber;
-          button.setAttribute('aria-label', `${seat.seatNumber}, ${seat.status.toLowerCase()}`);
-          button.setAttribute('aria-pressed', String(isSelected));
-          button.disabled = seat.status !== 'AVAILABLE' || Boolean(currentBooking) || busy;
-          button.className = seatClass(seat.status, isSelected);
-          button.addEventListener('click', () => toggleSeat(seat.id));
-          seatGrid.append(button);
-        }
-        updateBookingPanel();
-      }
+        const statAvailable = document.getElementById('statAvailable');
+        const statLocked = document.getElementById('statLocked');
+        const statBooked = document.getElementById('statBooked');
 
-      function seatClass(status, selected) {
-        const base = 'aspect-square rounded-xl border text-[10px] font-semibold transition sm:text-xs';
-        if (status === 'BOOKED') {
-          return `${base} cursor-not-allowed border-rose-900/70 bg-rose-950/60 text-rose-300`;
-        }
-        if (status === 'LOCKED') {
-          return `${base} cursor-not-allowed border-amber-900/70 bg-amber-950/60 text-amber-300`;
-        }
-        if (selected) {
-          return `${base} border-emerald-200 bg-emerald-400 text-emerald-950 ring-2 ring-emerald-300/30`;
-        }
-        return `${base} border-emerald-900/70 bg-emerald-950/50 text-emerald-300 hover:border-emerald-400 hover:bg-emerald-900/70`;
-      }
+        const evaluatorToggleBtn = document.getElementById('evaluatorToggleBtn');
+        const evaluatorChevron = document.getElementById('evaluatorChevron');
+        const evaluatorPanel = document.getElementById('evaluatorPanel');
+        const strategySelect = document.getElementById('strategySelect');
+        const refreshNowBtn = document.getElementById('refreshNowBtn');
+        const resetEventBtn = document.getElementById('resetEventBtn');
 
-      function toggleSeat(seatId) {
-        if (currentBooking || busy) return;
-        if (selectedSeatIds.has(seatId)) {
-          selectedSeatIds.delete(seatId);
-        } else {
-          selectedSeatIds.add(seatId);
-        }
-        renderSeats();
-      }
+        const errorBanner = document.getElementById('errorBanner');
+        const errorBannerText = document.getElementById('errorBannerText');
+        const retryFetchBtn = document.getElementById('retryFetchBtn');
 
-      function updateBookingPanel() {
-        const selectionSummary = document.getElementById('selectionSummary');
-        const bookingDetails = document.getElementById('bookingDetails');
-        if (currentBooking) {
-          selectionSummary.textContent =
-            `Booking #${currentBooking.bookingId} · ${currentBooking.seatNumbers.length} seat(s)`;
-          bookingDetails.classList.remove('hidden');
-          document.getElementById('bookingSeatList').textContent =
-            currentBooking.seatNumbers.join(', ');
-          document.getElementById('bookingExpiry').textContent =
-            `Hold expires ${new Date(currentBooking.lockExpiresAt).toLocaleTimeString()}`;
-          lockButton.classList.add('hidden');
-          confirmButton.classList.remove('hidden');
-          confirmButton.disabled = busy;
-          return;
+        const seatGrid = document.getElementById('seatGrid');
+        const gridPlaceholder = document.getElementById('gridPlaceholder');
+        const syncHint = document.getElementById('syncHint');
+
+        const selectionPanel = document.getElementById('selectionPanel');
+        const selectionEmptyText = document.getElementById('selectionEmptyText');
+        const selectionSummaryBox = document.getElementById('selectionSummaryBox');
+        const selectedCountBadge = document.getElementById('selectedCountBadge');
+        const selectedSeatNumbers = document.getElementById('selectedSeatNumbers');
+        const lockSeatsBtn = document.getElementById('lockSeatsBtn');
+
+        const activeHoldPanel = document.getElementById('activeHoldPanel');
+        const holdStrategyBadge = document.getElementById('holdStrategyBadge');
+        const holdBookingId = document.getElementById('holdBookingId');
+        const holdSeatNumbers = document.getElementById('holdSeatNumbers');
+        const countdownEl = document.getElementById('countdownTimer');
+        const confirmBookingBtn = document.getElementById('confirmBookingBtn');
+
+        const receiptPanel = document.getElementById('receiptPanel');
+        const receiptSummary = document.getElementById('receiptSummary');
+        const receiptTime = document.getElementById('receiptTime');
+
+        // --- Session Identity (sessionStorage ONLY) ---
+        function initUserId() {
+          let userId = sessionStorage.getItem(SESSION_USER_KEY);
+          if (!userId || !userId.trim()) {
+            const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+            userId = `User-${randomSuffix}`;
+            sessionStorage.setItem(SESSION_USER_KEY, userId);
+          }
+          userIdInput.value = userId;
+          checkoutUserBadge.textContent = userId;
         }
 
-        bookingDetails.classList.add('hidden');
-        confirmButton.classList.add('hidden');
-        lockButton.classList.remove('hidden');
-        lockButton.disabled = selectedSeatIds.size === 0 || busy;
-        selectionSummary.textContent = selectedSeatIds.size
-          ? `${selectedSeatIds.size} seat(s) selected`
-          : 'Choose available seats to begin.';
-      }
+        function saveUserId(raw) {
+          const cleaned = raw.trim();
+          if (!cleaned) return;
+          sessionStorage.setItem(SESSION_USER_KEY, cleaned);
+          checkoutUserBadge.textContent = cleaned;
+        }
 
-      async function lockSelectedSeats() {
-        if (busy || selectedSeatIds.size === 0) return;
-        busy = true;
-        statusMessage.textContent = 'Acquiring seat lock…';
-        statusMessage.className = 'min-h-5 text-xs leading-5 text-slate-400';
-        renderSeats();
-        try {
-          const response = await request(
-            `/api/bookings/lock?strategy=${document.getElementById('strategy').value}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                eventId,
-                seatIds: [...selectedSeatIds].sort((a, b) => a - b),
-              }),
-            },
-          );
-          const ownedSeats = seats.filter((seat) => response.seatIds.includes(seat.id));
-          currentBooking = {
-            bookingId: response.bookingId,
-            lockToken: response.lockToken,
-            lockExpiresAt: response.lockExpiresAt,
-            seatNumbers: ownedSeats.map((seat) => seat.seatNumber),
+        function loadHoldFromSession() {
+          try {
+            const raw = sessionStorage.getItem(SESSION_HOLD_KEY);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (!parsed || !parsed.bookingId || !parsed.lockToken || !Array.isArray(parsed.seatIds)) {
+              return null;
+            }
+            return parsed;
+          } catch {
+            return null;
+          }
+        }
+
+        function saveHoldToSession(hold) {
+          currentHold = hold;
+          if (!hold) {
+            sessionStorage.removeItem(SESSION_HOLD_KEY);
+            return;
+          }
+          sessionStorage.setItem(SESSION_HOLD_KEY, JSON.stringify(hold));
+        }
+
+        // --- Notifications & Error Banner ---
+        function showToast(title, message, variant = 'info') {
+          const styles = {
+            info: 'border-blue-500/40 bg-slate-900/95 text-blue-100',
+            success: 'border-emerald-500/40 bg-slate-900/95 text-emerald-100',
+            conflict: 'border-amber-500/50 bg-amber-950/95 text-amber-100',
+            error: 'border-rose-500/50 bg-rose-950/95 text-rose-100',
           };
-          selectedSeatIds.clear();
-          statusMessage.textContent = 'Seats locked. Confirm before the hold expires.';
-          await refresh();
-        } catch (error) {
-          statusMessage.textContent = error.message;
-          statusMessage.className = 'min-h-5 text-xs leading-5 text-rose-300';
-        } finally {
-          busy = false;
-          renderSeats();
-        }
-      }
+          const dotColors = {
+            info: 'bg-blue-400',
+            success: 'bg-emerald-400',
+            conflict: 'bg-amber-400',
+            error: 'bg-rose-400',
+          };
 
-      async function confirmBooking() {
-        if (!currentBooking || busy) return;
-        busy = true;
-        statusMessage.textContent = 'Confirming booking…';
-        statusMessage.className = 'min-h-5 text-xs leading-5 text-slate-400';
-        renderSeats();
-        try {
-          await request('/api/bookings/confirm', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Idempotency-Key': crypto.randomUUID(),
-            },
-            body: JSON.stringify({
-              bookingId: currentBooking.bookingId,
-              lockToken: currentBooking.lockToken,
-            }),
-          });
-          currentBooking = null;
-          statusMessage.textContent = 'Booking confirmed successfully.';
-          statusMessage.className = 'min-h-5 text-xs leading-5 text-emerald-300';
-          await refresh();
-        } catch (error) {
-          statusMessage.textContent = error.message;
-          statusMessage.className = 'min-h-5 text-xs leading-5 text-rose-300';
-          if (error.status === 410) currentBooking = null;
-        } finally {
-          busy = false;
-          renderSeats();
+          const toast = document.createElement('div');
+          toast.className = `pointer-events-auto flex items-start gap-3 rounded-2xl border px-4 py-3 shadow-2xl backdrop-blur ${styles[variant] || styles.info}`;
+          toast.innerHTML = `
+            <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full ${dotColors[variant] || dotColors.info}"></span>
+            <div class="min-w-0 flex-1">
+              <p class="text-xs font-semibold">${escapeHtml(title)}</p>
+              <p class="mt-0.5 text-xs opacity-90">${escapeHtml(message)}</p>
+            </div>
+          `;
+          toastContainer.prepend(toast);
+          window.setTimeout(() => toast.remove(), 4500);
         }
-      }
 
-      lockButton.addEventListener('click', lockSelectedSeats);
-      confirmButton.addEventListener('click', confirmBooking);
-      refresh();
-      window.setInterval(refresh, 3000);
+        function showErrorBanner(message) {
+          errorBannerText.textContent = message;
+          errorBanner.classList.remove('hidden');
+        }
+
+        function hideErrorBanner() {
+          errorBanner.classList.add('hidden');
+        }
+
+        function escapeHtml(value) {
+          return String(value)
+            .replaceAll('&', '&amp;')
+            .replaceAll('<', '&lt;')
+            .replaceAll('>', '&gt;')
+            .replaceAll('"', '&quot;')
+            .replaceAll("'", '&#39;');
+        }
+
+        // --- HTTP Helper ---
+        async function apiJson(url, options = {}) {
+          const response = await fetch(url, options);
+          const payload = await response.json().catch(() => null);
+          if (!response.ok) {
+            const msg = (payload && payload.message) || `HTTP ${response.status} ${response.statusText}`;
+            const err = new Error(msg);
+            err.status = response.status;
+            err.payload = payload;
+            throw err;
+          }
+          return payload;
+        }
+
+        // --- Backend Data Fetching & Reconciliation ---
+        async function fetchBackendState() {
+          try {
+            const [fetchedSeats, fetchedStats] = await Promise.all([
+              apiJson(`/api/events/${EVENT_ID}/seats`),
+              apiJson('/api/admin/stats'),
+            ]);
+            applyBackendData(fetchedSeats, fetchedStats);
+            hideErrorBanner();
+          } catch (error) {
+            showErrorBanner(`Backend sync failed: ${error.message}`);
+            if (!hasLoadedOnce) {
+              gridPlaceholder.classList.remove('hidden');
+              syncHint.textContent = 'Backend unreachable';
+            }
+          }
+        }
+
+        function applyBackendData(fetchedSeats, fetchedStats) {
+          if (Array.isArray(fetchedSeats)) {
+            seats = [...fetchedSeats].sort((a, b) => a.id - b.id);
+            hasLoadedOnce = true;
+            gridPlaceholder.classList.add('hidden');
+          }
+
+          if (fetchedStats && typeof fetchedStats.available === 'number') {
+            stats = fetchedStats;
+          } else {
+            stats = computeStatsFromSeats(seats);
+          }
+
+          reconcileSelectionAndHold();
+          renderAll();
+          syncHint.textContent = sseConnected
+            ? `Real-time SSE stream · synced ${new Date().toLocaleTimeString()}`
+            : `3s polling fallback · synced ${new Date().toLocaleTimeString()}`;
+        }
+
+        function computeStatsFromSeats(seatList) {
+          let available = 0;
+          let locked = 0;
+          let booked = 0;
+          for (const seat of seatList) {
+            if (seat.status === 'AVAILABLE') available++;
+            else if (seat.status === 'LOCKED') locked++;
+            else if (seat.status === 'BOOKED') booked++;
+          }
+          return { available, locked, booked, total: seatList.length };
+        }
+
+        function reconcileSelectionAndHold() {
+          const seatMap = new Map(seats.map((s) => [s.id, s]));
+
+          // Drop any selected seat that is no longer AVAILABLE
+          for (const id of [...selectedSeatIds]) {
+            const seat = seatMap.get(id);
+            if (!seat || seat.status !== 'AVAILABLE') {
+              selectedSeatIds.delete(id);
+            }
+          }
+
+          // Reconcile active hold against backend truth
+          if (currentHold) {
+            const expiredLocally = Date.parse(currentHold.lockExpiresAt) <= Date.now();
+            const stillLockedOnBackend = currentHold.seatIds.every((id) => {
+              const seat = seatMap.get(id);
+              return seat && seat.status === 'LOCKED';
+            });
+            if (expiredLocally || !stillLockedOnBackend) {
+              saveHoldToSession(null);
+            }
+          }
+        }
+
+        // --- Rendering ---
+        function renderAll() {
+          renderStats();
+          renderSeatGrid();
+          renderCheckoutPanel();
+        }
+
+        function renderStats() {
+          statAvailable.textContent = hasLoadedOnce ? String(stats.available) : '—';
+          statLocked.textContent = hasLoadedOnce ? String(stats.locked) : '—';
+          statBooked.textContent = hasLoadedOnce ? String(stats.booked) : '—';
+        }
+
+        function renderSeatGrid() {
+          seatGrid.replaceChildren();
+          const ownedLockedSet = new Set(currentHold ? currentHold.seatIds : []);
+
+          for (const seat of seats) {
+            const isLockedByMe = seat.status === 'LOCKED' && ownedLockedSet.has(seat.id);
+            const isSelectedByMe = seat.status === 'AVAILABLE' && selectedSeatIds.has(seat.id);
+
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = seat.seatNumber;
+            btn.className = seatButtonClass(seat.status, isSelectedByMe, isLockedByMe);
+            btn.setAttribute('aria-pressed', String(isSelectedByMe || isLockedByMe));
+
+            let stateText = 'available';
+            if (seat.status === 'BOOKED') stateText = 'booked';
+            else if (isLockedByMe) stateText = 'locked by you';
+            else if (seat.status === 'LOCKED') stateText = 'locked by another user';
+            btn.setAttribute('aria-label', `Seat ${seat.seatNumber}, ${stateText}`);
+            btn.title = `${seat.seatNumber} (#${seat.id}) · ${stateText}`;
+
+            const disabled =
+              seat.status !== 'AVAILABLE' || Boolean(currentHold) || isSubmitting;
+            btn.disabled = disabled;
+
+            if (!disabled) {
+              btn.addEventListener('click', () => {
+                if (selectedSeatIds.has(seat.id)) {
+                  selectedSeatIds.delete(seat.id);
+                } else {
+                  selectedSeatIds.add(seat.id);
+                }
+                renderSeatGrid();
+                renderCheckoutPanel();
+              });
+            }
+
+            seatGrid.append(btn);
+          }
+        }
+
+        function seatButtonClass(status, isSelectedByMe, isLockedByMe) {
+          const base =
+            'seat-btn aspect-square rounded-xl border text-[11px] font-semibold transition duration-150 sm:text-xs';
+          if (status === 'BOOKED') {
+            return `${base} cursor-not-allowed border-rose-800/70 bg-rose-950/70 text-rose-300`;
+          }
+          if (isLockedByMe) {
+            return `${base} cursor-not-allowed border-blue-400 bg-blue-500/30 text-blue-100 ring-2 ring-blue-400/40`;
+          }
+          if (status === 'LOCKED') {
+            return `${base} cursor-not-allowed border-amber-700/70 bg-amber-950/60 text-amber-300`;
+          }
+          if (isSelectedByMe) {
+            return `${base} border-blue-300 bg-blue-500 text-white shadow-md shadow-blue-500/30 ring-2 ring-blue-300/40`;
+          }
+          return `${base} border-emerald-700/70 bg-emerald-950/60 text-emerald-300 hover:border-emerald-400 hover:bg-emerald-900/70`;
+        }
+
+        function renderCheckoutPanel() {
+          if (currentHold) {
+            selectionPanel.classList.add('hidden');
+            activeHoldPanel.classList.remove('hidden');
+
+            holdStrategyBadge.textContent = currentHold.strategy || activeStrategy;
+            holdBookingId.textContent = `#${currentHold.bookingId}`;
+
+            const seatMap = new Map(seats.map((s) => [s.id, s.seatNumber]));
+            const labels = [...currentHold.seatIds]
+              .sort((a, b) => a - b)
+              .map((id) => seatMap.get(id) || `#${id}`);
+            holdSeatNumbers.textContent = labels.join(', ');
+            confirmBookingBtn.disabled = isSubmitting;
+            updateCountdownDisplay();
+            return;
+          }
+
+          activeHoldPanel.classList.add('hidden');
+          selectionPanel.classList.remove('hidden');
+
+          const sortedIds = [...selectedSeatIds].sort((a, b) => a - b);
+          if (sortedIds.length === 0) {
+            selectionEmptyText.classList.remove('hidden');
+            selectionSummaryBox.classList.add('hidden');
+            lockSeatsBtn.disabled = true;
+            return;
+          }
+
+          const seatMap = new Map(seats.map((s) => [s.id, s.seatNumber]));
+          const labels = sortedIds.map((id) => seatMap.get(id) || `#${id}`);
+
+          selectionEmptyText.classList.add('hidden');
+          selectionSummaryBox.classList.remove('hidden');
+          selectedCountBadge.textContent = String(sortedIds.length);
+          selectedSeatNumbers.textContent = labels.join(', ');
+          lockSeatsBtn.disabled = isSubmitting;
+        }
+
+        // --- Live Ticking Countdown ---
+        function updateCountdownDisplay() {
+          if (!currentHold) return;
+          const remainingMs = Date.parse(currentHold.lockExpiresAt) - Date.now();
+          if (remainingMs <= 0) {
+            countdownEl.textContent = '00:00';
+            countdownEl.className = 'font-mono text-base font-bold text-rose-400';
+            saveHoldToSession(null);
+            showToast('Hold Expired', 'Your 5-minute lock expired. Refreshing seats.', 'conflict');
+            fetchBackendState();
+            return;
+          }
+
+          const totalSeconds = Math.ceil(remainingMs / 1000);
+          const minutes = Math.floor(totalSeconds / 60);
+          const seconds = totalSeconds % 60;
+          countdownEl.textContent = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+          countdownEl.className =
+            totalSeconds <= 60
+              ? 'font-mono text-base font-bold text-amber-300'
+              : 'font-mono text-base font-bold text-emerald-300';
+        }
+
+        function startCountdownTicker() {
+          if (countdownTimer) return;
+          countdownTimer = window.setInterval(() => {
+            if (currentHold) updateCountdownDisplay();
+          }, 1000);
+        }
+
+        // --- Two-Phase Actions ---
+        async function handleLockSeats() {
+          if (isSubmitting || currentHold || selectedSeatIds.size === 0) return;
+
+          const sortedSeatIds = [...selectedSeatIds].sort((a, b) => a - b);
+          const strategy = activeStrategy;
+          isSubmitting = true;
+          lockSeatsBtn.textContent = 'Acquiring Lock…';
+          renderSeatGrid();
+          renderCheckoutPanel();
+
+          try {
+            const response = await apiJson(
+              `/api/bookings/lock?strategy=${encodeURIComponent(strategy)}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  eventId: EVENT_ID,
+                  seatIds: sortedSeatIds,
+                }),
+              },
+            );
+
+            saveHoldToSession({
+              bookingId: response.bookingId,
+              lockToken: response.lockToken,
+              lockExpiresAt: response.lockExpiresAt,
+              seatIds: [...response.seatIds].sort((a, b) => a - b),
+              strategy: response.strategy || strategy,
+              idempotencyKey: crypto.randomUUID(),
+            });
+            selectedSeatIds.clear();
+            showToast(
+              'Seats Locked',
+              `${userIdInput.value} holds ${response.seatIds.length} seat(s) via ${response.strategy || strategy}.`,
+              'info',
+            );
+            await fetchBackendState();
+          } catch (error) {
+            if (error.status === 409) {
+              showToast('409 Conflict — Race Lost', error.message, 'conflict');
+            } else {
+              showToast('Lock Failed', error.message, 'error');
+            }
+            await fetchBackendState();
+          } finally {
+            isSubmitting = false;
+            lockSeatsBtn.textContent = 'Lock Selected Seats';
+            renderAll();
+          }
+        }
+
+        async function handleConfirmBooking() {
+          if (isSubmitting || !currentHold) return;
+
+          isSubmitting = true;
+          confirmBookingBtn.textContent = 'Confirming…';
+          renderSeatGrid();
+          renderCheckoutPanel();
+
+          try {
+            const confirmation = await apiJson('/api/bookings/confirm', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Idempotency-Key': currentHold.idempotencyKey,
+              },
+              body: JSON.stringify({
+                bookingId: currentHold.bookingId,
+                lockToken: currentHold.lockToken,
+              }),
+            });
+
+            const seatMap = new Map(seats.map((s) => [s.id, s.seatNumber]));
+            const confirmedLabels = (confirmation.seatIds || currentHold.seatIds)
+              .map((id) => seatMap.get(id) || `#${id}`)
+              .join(', ');
+
+            saveHoldToSession(null);
+            receiptPanel.classList.remove('hidden');
+            receiptSummary.textContent = `Booking #${confirmation.bookingId} · Seats ${confirmedLabels}`;
+            receiptTime.textContent = `Confirmed at ${new Date(confirmation.confirmedAt).toLocaleTimeString()} by ${userIdInput.value}`;
+
+            showToast('Booking Confirmed', `Seats ${confirmedLabels} booked successfully.`, 'success');
+            await fetchBackendState();
+          } catch (error) {
+            if (error.status === 409) {
+              showToast('409 Conflict', error.message, 'conflict');
+            } else if (error.status === 410) {
+              saveHoldToSession(null);
+              showToast('Hold Expired (410)', error.message, 'conflict');
+            } else {
+              showToast('Confirmation Failed', error.message, 'error');
+            }
+            await fetchBackendState();
+          } finally {
+            isSubmitting = false;
+            confirmBookingBtn.textContent = 'Confirm Booking';
+            renderAll();
+          }
+        }
+
+        async function handleResetEvent() {
+          if (isSubmitting) return;
+          isSubmitting = true;
+          resetEventBtn.disabled = true;
+          resetEventBtn.textContent = 'Resetting…';
+
+          try {
+            const newStats = await apiJson('/api/admin/reset', { method: 'POST' });
+            selectedSeatIds.clear();
+            saveHoldToSession(null);
+            receiptPanel.classList.add('hidden');
+            stats = newStats;
+            await fetchBackendState();
+            showToast('Event Reset', 'All 50 seats restored to AVAILABLE.', 'success');
+          } catch (error) {
+            showToast('Reset Failed', error.message, 'error');
+          } finally {
+            isSubmitting = false;
+            resetEventBtn.disabled = false;
+            resetEventBtn.textContent = 'Reset Event';
+          }
+        }
+
+        // --- Real-Time SSE + 3-Second Polling Fallback ---
+        function setSseStatus(connected) {
+          sseConnected = connected;
+          if (connected) {
+            sseBadge.className =
+              'inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-300';
+            sseDot.className = 'h-2 w-2 rounded-full bg-emerald-400';
+            sseLabel.textContent = 'Live';
+            stopPollingFallback();
+          } else {
+            sseBadge.className =
+              'inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-300';
+            sseDot.className = 'h-2 w-2 animate-pulse rounded-full bg-amber-400';
+            sseLabel.textContent = 'Reconnecting';
+            startPollingFallback();
+          }
+        }
+
+        function startPollingFallback() {
+          if (pollTimer) return;
+          pollTimer = window.setInterval(fetchBackendState, POLL_INTERVAL_MS);
+        }
+
+        function stopPollingFallback() {
+          if (!pollTimer) return;
+          window.clearInterval(pollTimer);
+          pollTimer = null;
+        }
+
+        function connectSseStream() {
+          if (sseReconnectTimer) {
+            window.clearTimeout(sseReconnectTimer);
+            sseReconnectTimer = null;
+          }
+          if (sseSource) {
+            sseSource.close();
+            sseSource = null;
+          }
+
+          if (typeof EventSource === 'undefined') {
+            setSseStatus(false);
+            return;
+          }
+
+          const source = new EventSource(`/api/events/${EVENT_ID}/stream`);
+          sseSource = source;
+
+          source.onopen = () => {
+            setSseStatus(true);
+            fetchBackendState();
+          };
+
+          const handleSeatUpdateEvent = (event) => {
+            setSseStatus(true);
+            if (!event.data) {
+              fetchBackendState();
+              return;
+            }
+            try {
+              const data = JSON.parse(event.data);
+              if (Array.isArray(data)) {
+                applyBackendData(data, null);
+                apiJson('/api/admin/stats')
+                  .then((freshStats) => {
+                    stats = freshStats;
+                    renderStats();
+                  })
+                  .catch(() => {});
+                return;
+              }
+              if (data && Array.isArray(data.seats)) {
+                applyBackendData(data.seats, data.stats || null);
+                return;
+              }
+              if (data && typeof data.id === 'number' && data.status) {
+                const updated = seats.map((s) => (s.id === data.id ? data : s));
+                applyBackendData(updated, null);
+                return;
+              }
+              fetchBackendState();
+            } catch {
+              fetchBackendState();
+            }
+          };
+
+          source.addEventListener('seat-update', handleSeatUpdateEvent);
+          source.onmessage = handleSeatUpdateEvent;
+
+          source.onerror = () => {
+            setSseStatus(false);
+            if (source.readyState === EventSource.CLOSED) {
+              source.close();
+              if (sseSource === source) sseSource = null;
+              sseReconnectTimer = window.setTimeout(connectSseStream, SSE_RETRY_MS);
+            }
+          };
+        }
+
+        // --- Event Listeners ---
+        userIdInput.addEventListener('input', (e) => saveUserId(e.target.value));
+        userIdInput.addEventListener('blur', () => {
+          if (!userIdInput.value.trim()) initUserId();
+        });
+
+        evaluatorToggleBtn.addEventListener('click', () => {
+          const isOpen = !evaluatorPanel.classList.contains('hidden');
+          evaluatorPanel.classList.toggle('hidden', isOpen);
+          evaluatorToggleBtn.setAttribute('aria-expanded', String(!isOpen));
+          evaluatorChevron.classList.toggle('rotate-180', !isOpen);
+        });
+
+        strategySelect.addEventListener('change', (e) => {
+          const chosen = e.target.value;
+          activeStrategy = VALID_STRATEGIES.has(chosen) ? chosen : 'REDIS';
+          activeStrategyPill.textContent = activeStrategy;
+          showToast('Strategy Updated', `Lock requests now use ${activeStrategy}.`, 'info');
+        });
+
+        refreshNowBtn.addEventListener('click', fetchBackendState);
+        resetEventBtn.addEventListener('click', handleResetEvent);
+        retryFetchBtn.addEventListener('click', fetchBackendState);
+        lockSeatsBtn.addEventListener('click', handleLockSeats);
+        confirmBookingBtn.addEventListener('click', handleConfirmBooking);
+
+        window.addEventListener('beforeunload', () => {
+          if (sseSource) sseSource.close();
+        });
+
+        // --- Bootstrap ---
+        initUserId();
+        startCountdownTicker();
+        setSseStatus(false);
+        fetchBackendState();
+        connectSseStream();
+      })();
     </script>
   </body>
 </html>

@@ -6,6 +6,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 @Service
 public class AdminBenchmarkServiceImpl implements AdminBenchmarkService {
 
@@ -13,9 +15,14 @@ public class AdminBenchmarkServiceImpl implements AdminBenchmarkService {
     private static final int SEAT_COUNT = 50;
 
     private final JdbcTemplate jdbcTemplate;
+    private final SeatUpdatePublisher seatUpdatePublisher;
 
-    public AdminBenchmarkServiceImpl(JdbcTemplate jdbcTemplate) {
+    public AdminBenchmarkServiceImpl(
+            JdbcTemplate jdbcTemplate,
+            SeatUpdatePublisher seatUpdatePublisher
+    ) {
         this.jdbcTemplate = jdbcTemplate;
+        this.seatUpdatePublisher = seatUpdatePublisher;
     }
 
     @Override
@@ -38,6 +45,7 @@ public class AdminBenchmarkServiceImpl implements AdminBenchmarkService {
                 FROM generate_series(1, ?) AS series(seat_number)
                 ON CONFLICT (event_id, seat_number) DO NOTHING
                 """, EVENT_ID, SEAT_COUNT);
+        seatUpdatePublisher.publishAfterCommit(EVENT_ID, "RESET", List.of());
         return getStats();
     }
 

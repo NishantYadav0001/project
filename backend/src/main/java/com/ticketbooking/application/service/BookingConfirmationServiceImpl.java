@@ -31,6 +31,7 @@ public class BookingConfirmationServiceImpl implements BookingConfirmationServic
     private final SeatRepository seatRepository;
     private final IdempotencyKeyLock idempotencyKeyLock;
     private final BookingStateTransitionService stateTransitions;
+    private final SeatUpdatePublisher seatUpdatePublisher;
     private final Duration checkoutDelay;
 
     public BookingConfirmationServiceImpl(
@@ -38,12 +39,14 @@ public class BookingConfirmationServiceImpl implements BookingConfirmationServic
             SeatRepository seatRepository,
             IdempotencyKeyLock idempotencyKeyLock,
             BookingStateTransitionService stateTransitions,
+            SeatUpdatePublisher seatUpdatePublisher,
             @Value("${app.booking.checkout-delay:200ms}") Duration checkoutDelay
     ) {
         this.bookingRepository = bookingRepository;
         this.seatRepository = seatRepository;
         this.idempotencyKeyLock = idempotencyKeyLock;
         this.stateTransitions = stateTransitions;
+        this.seatUpdatePublisher = seatUpdatePublisher;
         this.checkoutDelay = checkoutDelay;
     }
 
@@ -95,10 +98,13 @@ public class BookingConfirmationServiceImpl implements BookingConfirmationServic
 
         bookingRepository.saveAndFlush(booking);
         seatRepository.saveAllAndFlush(seats);
+        Long eventId = booking.getEvent().getId();
+        List<Long> confirmedSeatIds = seats.stream().map(Seat::getId).toList();
+        seatUpdatePublisher.publishAfterCommit(eventId, "CONFIRMED", confirmedSeatIds);
         return new BookingConfirmationResponse(
                 booking.getId(),
                 booking.getStatus(),
-                seats.stream().map(Seat::getId).toList(),
+                confirmedSeatIds,
                 confirmedAt
         );
     }

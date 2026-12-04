@@ -33,6 +33,7 @@ public class SeatReservationServiceImpl implements SeatReservationService {
     private final SeatRepository seatRepository;
     private final BookingRepository bookingRepository;
     private final BookingStateTransitionService stateTransitions;
+    private final SeatUpdatePublisher seatUpdatePublisher;
     private final Duration holdDuration;
 
     public SeatReservationServiceImpl(
@@ -40,12 +41,14 @@ public class SeatReservationServiceImpl implements SeatReservationService {
             SeatRepository seatRepository,
             BookingRepository bookingRepository,
             BookingStateTransitionService stateTransitions,
+            SeatUpdatePublisher seatUpdatePublisher,
             @Value("${app.booking.hold-duration:PT5M}") Duration holdDuration
     ) {
         this.eventRepository = eventRepository;
         this.seatRepository = seatRepository;
         this.bookingRepository = bookingRepository;
         this.stateTransitions = stateTransitions;
+        this.seatUpdatePublisher = seatUpdatePublisher;
         this.holdDuration = holdDuration;
     }
 
@@ -96,6 +99,8 @@ public class SeatReservationServiceImpl implements SeatReservationService {
                     "One or more requested seats were locked by another booking."
             );
         }
+
+        seatUpdatePublisher.publishAfterCommit(request.eventId(), "LOCKED", seatIds);
 
         return new LockResponse(
                 booking.getId(),

@@ -317,8 +317,8 @@
     <script>
       (() => {
         const EVENT_ID = 1;
-        const POLL_INTERVAL_MS = 3000;
-        const SSE_RETRY_MS = 10000;
+        const POLL_INTERVAL_MS = 2000;
+        const MAX_SSE_ERRORS = 3;
         const SESSION_USER_KEY = 'ticketbooking.session.userId';
         const SESSION_HOLD_KEY = `ticketbooking.session.hold.event.${EVENT_ID}`;
         const VALID_STRATEGIES = new Set(['REDIS', 'PESSIMISTIC', 'OPTIMISTIC']);
@@ -334,8 +334,8 @@
 
         let sseSource = null;
         let sseConnected = false;
+        let consecutiveSseErrors = 0;
         let pollTimer = null;
-        let sseReconnectTimer = null;
         let countdownTimer = null;
 
         // --- DOM Refs ---
@@ -521,7 +521,7 @@
           renderAll();
           syncHint.textContent = sseConnected
             ? `Real-time SSE stream · synced ${new Date().toLocaleTimeString()}`
-            : `3s polling fallback · synced ${new Date().toLocaleTimeString()}`;
+            : `2s polling fallback · synced ${new Date().toLocaleTimeString()}`;
         }
 
         function computeStatsFromSeats(seatList) {
@@ -827,7 +827,7 @@
           }
         }
 
-        // --- Real-Time SSE + 3-Second Polling Fallback ---
+        // --- Real-Time SSE + 2-Second Polling Fallback ---
         function setSseStatus(connected) {
           sseConnected = connected;
           if (connected) {
@@ -856,15 +856,15 @@
           pollTimer = null;
         }
 
+        function closeSseGracefully() {
+          if (!sseSource) return;
+          sseSource.close();
+          sseSource = null;
+        }
+
         function connectSseStream() {
-          if (sseReconnectTimer) {
-            window.clearTimeout(sseReconnectTimer);
-            sseReconnectTimer = null;
-          }
-          if (sseSource) {
-            sseSource.close();
-            sseSource = null;
-          }
+          closeSseGracefully();
+          consecutiveSseErrors = 0;
 
           if (typeof EventSource === 'undefined') {
             setSseStatus(false);
@@ -874,13 +874,22 @@
           const source = new EventSource(`/api/events/${EVENT_ID}/stream`);
           sseSource = source;
 
-          source.onopen = () => {
+          const markConnected = () => {
+            consecutiveSseErrors = 0;
             setSseStatus(true);
+          };
+
+          source.onopen = () => {
+            markConnected();
             fetchBackendState();
           };
 
+          source.addEventListener('connected', () => {
+            markConnected();
+          });
+
           const handleSeatUpdateEvent = (event) => {
-            setSseStatus(true);
+            markConnected();
             if (!event.data) {
               fetchBackendState();
               return;
@@ -916,11 +925,14 @@
           source.onmessage = handleSeatUpdateEvent;
 
           source.onerror = () => {
+            consecutiveSseErrors += 1;
             setSseStatus(false);
-            if (source.readyState === EventSource.CLOSED) {
+            if (
+              source.readyState === EventSource.CLOSED ||
+              consecutiveSseErrors >= MAX_SSE_ERRORS
+            ) {
               source.close();
               if (sseSource === source) sseSource = null;
-              sseReconnectTimer = window.setTimeout(connectSseStream, SSE_RETRY_MS);
             }
           };
         }

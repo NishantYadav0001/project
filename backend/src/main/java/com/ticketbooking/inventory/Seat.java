@@ -1,5 +1,6 @@
-package com.ticketbooking.domain.model;
+package com.ticketbooking.inventory;
 
+import com.ticketbooking.event.Show;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -14,17 +15,17 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.Version;
+import java.time.Instant;
 
 @Entity
 @Table(
         name = "seats",
         uniqueConstraints = @UniqueConstraint(
                 name = "uq_seats_event_seat_number",
-                columnNames = {"event_id", "seat_number"}
+                columnNames = {"show_id", "seat_number"}
         ),
         indexes = {
-                @Index(name = "idx_seats_event_status", columnList = "event_id,status"),
-                @Index(name = "idx_seats_booking_id", columnList = "booking_id")
+                @Index(name = "idx_seats_show_status", columnList = "show_id,status")
         }
 )
 public class Seat {
@@ -34,12 +35,8 @@ public class Seat {
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "event_id", nullable = false)
-    private Event event;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "booking_id")
-    private Booking booking;
+    @JoinColumn(name = "show_id", nullable = false)
+    private Show show;
 
     @Column(name = "seat_number", nullable = false, length = 32)
     private String seatNumber;
@@ -48,6 +45,12 @@ public class Seat {
     @Column(nullable = false, length = 16)
     private SeatStatus status = SeatStatus.AVAILABLE;
 
+    @Column(name = "locked_by", length = 128)
+    private String lockedBy;
+
+    @Column(name = "hold_expires_at")
+    private Instant holdExpiresAt;
+
     @Version
     @Column(nullable = false)
     private long version;
@@ -55,8 +58,8 @@ public class Seat {
     protected Seat() {
     }
 
-    public Seat(Event event, String seatNumber) {
-        this.event = event;
+    public Seat(Show show, String seatNumber) {
+        this.show = show;
         this.seatNumber = seatNumber;
     }
 
@@ -64,16 +67,8 @@ public class Seat {
         return id;
     }
 
-    public Event getEvent() {
-        return event;
-    }
-
-    public Booking getBooking() {
-        return booking;
-    }
-
-    public void setBooking(Booking booking) {
-        this.booking = booking;
+    public Show getShow() {
+        return show;
     }
 
     public String getSeatNumber() {
@@ -86,6 +81,22 @@ public class Seat {
 
     public void setStatus(SeatStatus status) {
         this.status = status;
+    }
+
+    public String getLockedBy() {
+        return lockedBy;
+    }
+
+    public void setLockedBy(String lockedBy) {
+        this.lockedBy = lockedBy;
+    }
+
+    public Instant getHoldExpiresAt() {
+        return holdExpiresAt;
+    }
+
+    public void setHoldExpiresAt(Instant holdExpiresAt) {
+        this.holdExpiresAt = holdExpiresAt;
     }
 
     public long getVersion() {

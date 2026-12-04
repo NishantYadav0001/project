@@ -1,7 +1,5 @@
-package com.ticketbooking.infrastructure.persistence.repository;
+package com.ticketbooking.booking;
 
-import com.ticketbooking.domain.model.Booking;
-import com.ticketbooking.domain.model.BookingStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -19,6 +17,8 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
     Optional<Booking> findByIdForUpdate(@Param("bookingId") Long bookingId);
 
     Optional<Booking> findByIdempotencyKey(String idempotencyKey);
+
+    List<Booking> findAllByShowIdOrderByIdAsc(Long showId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""

@@ -1,4 +1,4 @@
-package com.ticketbooking.domain.model;
+package com.ticketbooking.common;
 
 public enum LockStrategyType {
     OPTIMISTIC,

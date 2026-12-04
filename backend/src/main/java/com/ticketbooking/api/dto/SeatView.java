@@ -1,6 +1,6 @@
 package com.ticketbooking.api.dto;
 
-import com.ticketbooking.domain.model.SeatStatus;
+import com.ticketbooking.inventory.SeatStatus;
 
 public record SeatView(
         Long id,

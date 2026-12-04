@@ -1,11 +1,13 @@
 package com.ticketbooking.application.service;
 
-import com.ticketbooking.domain.model.Booking;
-import com.ticketbooking.domain.model.BookingStatus;
-import com.ticketbooking.domain.model.Seat;
-import com.ticketbooking.domain.service.BookingStateTransitionService;
-import com.ticketbooking.infrastructure.persistence.repository.BookingRepository;
-import com.ticketbooking.infrastructure.persistence.repository.SeatRepository;
+import com.ticketbooking.booking.Booking;
+import com.ticketbooking.booking.BookingRepository;
+import com.ticketbooking.booking.BookingSeat;
+import com.ticketbooking.booking.BookingSeatRepository;
+import com.ticketbooking.booking.BookingStatus;
+import com.ticketbooking.inventory.Seat;
+import com.ticketbooking.inventory.SeatRepository;
+import com.ticketbooking.inventory.SeatStateMachine;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,17 +22,20 @@ public class BookingExpiryServiceImpl implements BookingExpiryService {
 
     private final BookingRepository bookingRepository;
     private final SeatRepository seatRepository;
-    private final BookingStateTransitionService stateTransitions;
+    private final BookingSeatRepository bookingSeatRepository;
+    private final SeatStateMachine stateTransitions;
     private final SeatUpdatePublisher seatUpdatePublisher;
 
     public BookingExpiryServiceImpl(
             BookingRepository bookingRepository,
             SeatRepository seatRepository,
-            BookingStateTransitionService stateTransitions,
+            BookingSeatRepository bookingSeatRepository,
+            SeatStateMachine stateTransitions,
             SeatUpdatePublisher seatUpdatePublisher
     ) {
         this.bookingRepository = bookingRepository;
         this.seatRepository = seatRepository;
+        this.bookingSeatRepository = bookingSeatRepository;
         this.stateTransitions = stateTransitions;
         this.seatUpdatePublisher = seatUpdatePublisher;
     }
@@ -39,7 +44,7 @@ public class BookingExpiryServiceImpl implements BookingExpiryService {
     @Transactional
     public int expireExpiredBookings() {
         List<Booking> expiredBookings = bookingRepository.findExpiredForUpdate(
-                BookingStatus.LOCKED,
+                BookingStatus.PENDING,
                 Instant.now()
         );
         if (expiredBookings.isEmpty()) {
@@ -48,11 +53,15 @@ public class BookingExpiryServiceImpl implements BookingExpiryService {
 
         Map<Long, List<Long>> releasedSeatsByEvent = new LinkedHashMap<>();
         for (Booking booking : expiredBookings) {
-            Long eventId = booking.getEvent().getId();
-            List<Seat> seats = seatRepository.findAllByBookingIdOrderByIdAsc(booking.getId());
+            Long eventId = booking.getShow().getEvent().getId();
+            List<BookingSeat> claims =
+                    bookingSeatRepository.findActiveClaimsByBookingId(booking.getId());
+            List<Seat> seats = claims.stream().map(BookingSeat::getSeat).toList();
             List<Long> releasedSeatIds = seats.stream().map(Seat::getId).toList();
             stateTransitions.expireBooking(booking, seats);
             seatRepository.saveAll(seats);
+            claims.forEach(claim -> claim.release(Instant.now()));
+            bookingSeatRepository.saveAll(claims);
             releasedSeatsByEvent
                     .computeIfAbsent(eventId, ignored -> new ArrayList<>())
                     .addAll(releasedSeatIds);

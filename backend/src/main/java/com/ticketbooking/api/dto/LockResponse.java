@@ -1,6 +1,6 @@
 package com.ticketbooking.api.dto;
 
-import com.ticketbooking.domain.model.LockStrategyType;
+import com.ticketbooking.common.LockStrategyType;
 
 import java.time.Instant;
 import java.util.List;

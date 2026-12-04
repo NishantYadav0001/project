@@ -6,7 +6,7 @@ import com.ticketbooking.api.dto.LockRequest;
 import com.ticketbooking.api.dto.LockResponse;
 import com.ticketbooking.application.service.BookingConfirmationService;
 import com.ticketbooking.application.strategy.BookingStrategyFactory;
-import com.ticketbooking.domain.model.LockStrategyType;
+import com.ticketbooking.common.LockStrategyType;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;

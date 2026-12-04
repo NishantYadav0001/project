@@ -4,8 +4,8 @@ import com.ticketbooking.api.dto.LockRequest;
 import com.ticketbooking.api.dto.LockResponse;
 import com.ticketbooking.application.service.SeatReservationService;
 import com.ticketbooking.domain.exception.InvalidBookingRequestException;
-import com.ticketbooking.domain.model.LockAcquisitionMode;
-import com.ticketbooking.domain.model.LockStrategyType;
+import com.ticketbooking.common.LockStrategyType;
+import com.ticketbooking.inventory.LockAcquisitionMode;
 import org.springframework.stereotype.Component;
 
 import java.util.Collections;

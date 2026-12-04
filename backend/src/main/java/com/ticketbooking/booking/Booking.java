@@ -1,5 +1,6 @@
-package com.ticketbooking.domain.model;
+package com.ticketbooking.booking;
 
+import com.ticketbooking.event.Show;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -25,15 +26,18 @@ public class Booking {
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "event_id", nullable = false)
-    private Event event;
+    @JoinColumn(name = "show_id", nullable = false)
+    private Show show;
+
+    @Column(name = "user_id", nullable = false, length = 128)
+    private String userId;
 
     @Column(name = "lock_token", nullable = false, unique = true)
     private UUID lockToken;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
-    private BookingStatus status = BookingStatus.LOCKED;
+    private BookingStatus status = BookingStatus.PENDING;
 
     @Column(name = "lock_expires_at", nullable = false)
     private Instant lockExpiresAt;
@@ -41,8 +45,14 @@ public class Booking {
     @Column(name = "idempotency_key", length = 128, unique = true)
     private String idempotencyKey;
 
+    @Column(name = "payment_reference", length = 200)
+    private String paymentReference;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
 
     @Column(name = "confirmed_at")
     private Instant confirmedAt;
@@ -50,8 +60,9 @@ public class Booking {
     protected Booking() {
     }
 
-    public Booking(Event event, UUID lockToken, Instant lockExpiresAt) {
-        this.event = event;
+    public Booking(Show show, String userId, UUID lockToken, Instant lockExpiresAt) {
+        this.show = show;
+        this.userId = userId;
         this.lockToken = lockToken;
         this.lockExpiresAt = lockExpiresAt;
     }
@@ -61,14 +72,24 @@ public class Booking {
         if (createdAt == null) {
             createdAt = Instant.now();
         }
+        updatedAt = Instant.now();
+    }
+
+    @jakarta.persistence.PreUpdate
+    private void updateTimestamp() {
+        updatedAt = Instant.now();
     }
 
     public Long getId() {
         return id;
     }
 
-    public Event getEvent() {
-        return event;
+    public Show getShow() {
+        return show;
+    }
+
+    public String getUserId() {
+        return userId;
     }
 
     public UUID getLockToken() {
@@ -105,5 +126,17 @@ public class Booking {
 
     public void setConfirmedAt(Instant confirmedAt) {
         this.confirmedAt = confirmedAt;
+    }
+
+    public String getPaymentReference() {
+        return paymentReference;
+    }
+
+    public void setPaymentReference(String paymentReference) {
+        this.paymentReference = paymentReference;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
     }
 }

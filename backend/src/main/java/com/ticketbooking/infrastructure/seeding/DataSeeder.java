@@ -22,10 +22,10 @@ public class DataSeeder implements CommandLineRunner {
     public void run(String... args) {
         transactionTemplate.executeWithoutResult(status -> {
             jdbcTemplate.update("""
-                    INSERT INTO events (id, name, created_at)
-                    VALUES (1, ?, CURRENT_TIMESTAMP)
+                    INSERT INTO events (id, name, venue, created_at)
+                    VALUES (1, ?, ?, CURRENT_TIMESTAMP)
                     ON CONFLICT (id) DO NOTHING
-                    """, "Default Event");
+                    """, "Default Event", "Main Auditorium");
 
             jdbcTemplate.queryForObject("""
                     SELECT setval(
@@ -35,10 +35,23 @@ public class DataSeeder implements CommandLineRunner {
                     """, Long.class);
 
             jdbcTemplate.update("""
-                    INSERT INTO seats (event_id, seat_number, status)
+                    INSERT INTO shows (id, event_id, start_time, screen_name)
+                    VALUES (1, 1, CURRENT_TIMESTAMP, 'Main Auditorium')
+                    ON CONFLICT (id) DO NOTHING
+                    """);
+
+            jdbcTemplate.queryForObject("""
+                    SELECT setval(
+                        pg_get_serial_sequence('shows', 'id'),
+                        (SELECT GREATEST(COALESCE(MAX(id), 1), 1) FROM shows)
+                    )
+                    """, Long.class);
+
+            jdbcTemplate.update("""
+                    INSERT INTO seats (show_id, seat_number, status)
                     SELECT 1, 'S' || LPAD(series.seat_number::text, 3, '0'), 'AVAILABLE'
                     FROM generate_series(1, ?) AS series(seat_number)
-                    ON CONFLICT (event_id, seat_number) DO NOTHING
+                    ON CONFLICT (show_id, seat_number) DO NOTHING
                     """, SEAT_COUNT);
         });
     }

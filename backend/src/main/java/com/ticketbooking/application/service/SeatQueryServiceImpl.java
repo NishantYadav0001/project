@@ -1,9 +1,10 @@
 package com.ticketbooking.application.service;
 
 import com.ticketbooking.api.dto.SeatView;
+import com.ticketbooking.event.EventRepository;
+import com.ticketbooking.event.ShowRepository;
+import com.ticketbooking.inventory.SeatRepository;
 import com.ticketbooking.domain.exception.EventNotFoundException;
-import com.ticketbooking.infrastructure.persistence.repository.EventRepository;
-import com.ticketbooking.infrastructure.persistence.repository.SeatRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,13 +14,16 @@ import java.util.List;
 public class SeatQueryServiceImpl implements SeatQueryService {
 
     private final EventRepository eventRepository;
+    private final ShowRepository showRepository;
     private final SeatRepository seatRepository;
 
     public SeatQueryServiceImpl(
             EventRepository eventRepository,
+            ShowRepository showRepository,
             SeatRepository seatRepository
     ) {
         this.eventRepository = eventRepository;
+        this.showRepository = showRepository;
         this.seatRepository = seatRepository;
     }
 
@@ -29,7 +33,12 @@ public class SeatQueryServiceImpl implements SeatQueryService {
         if (!eventRepository.existsById(eventId)) {
             throw new EventNotFoundException("Event " + eventId + " was not found.");
         }
-        return seatRepository.findAllByEventIdOrderByIdAsc(eventId).stream()
+        Long showId = showRepository.findFirstByEventIdOrderByIdAsc(eventId)
+                .orElseThrow(() -> new EventNotFoundException(
+                        "Event " + eventId + " has no scheduled show."
+                ))
+                .getId();
+        return seatRepository.findAllByShowIdOrderByIdAsc(showId).stream()
                 .map(seat -> new SeatView(
                         seat.getId(),
                         seat.getSeatNumber(),

@@ -2,19 +2,21 @@ package com.ticketbooking.application.service;
 
 import com.ticketbooking.api.dto.BookingConfirmationResponse;
 import com.ticketbooking.api.dto.ConfirmBookingRequest;
+import com.ticketbooking.booking.Booking;
+import com.ticketbooking.booking.BookingRepository;
+import com.ticketbooking.booking.BookingSeat;
+import com.ticketbooking.booking.BookingSeatRepository;
+import com.ticketbooking.booking.BookingStatus;
+import com.ticketbooking.inventory.Seat;
+import com.ticketbooking.inventory.SeatRepository;
+import com.ticketbooking.inventory.SeatStateMachine;
 import com.ticketbooking.domain.exception.BookingNotFoundException;
 import com.ticketbooking.domain.exception.CheckoutInterruptedException;
 import com.ticketbooking.domain.exception.IdempotencyConflictException;
 import com.ticketbooking.domain.exception.InvalidBookingRequestException;
 import com.ticketbooking.domain.exception.InvalidLockTokenException;
 import com.ticketbooking.domain.exception.LockExpiredException;
-import com.ticketbooking.domain.model.Booking;
-import com.ticketbooking.domain.model.BookingStatus;
-import com.ticketbooking.domain.model.Seat;
-import com.ticketbooking.domain.service.BookingStateTransitionService;
 import com.ticketbooking.infrastructure.persistence.IdempotencyKeyLock;
-import com.ticketbooking.infrastructure.persistence.repository.BookingRepository;
-import com.ticketbooking.infrastructure.persistence.repository.SeatRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,21 +31,24 @@ public class BookingConfirmationServiceImpl implements BookingConfirmationServic
 
     private final BookingRepository bookingRepository;
     private final SeatRepository seatRepository;
+    private final BookingSeatRepository bookingSeatRepository;
     private final IdempotencyKeyLock idempotencyKeyLock;
-    private final BookingStateTransitionService stateTransitions;
+    private final SeatStateMachine stateTransitions;
     private final SeatUpdatePublisher seatUpdatePublisher;
     private final Duration checkoutDelay;
 
     public BookingConfirmationServiceImpl(
             BookingRepository bookingRepository,
             SeatRepository seatRepository,
+            BookingSeatRepository bookingSeatRepository,
             IdempotencyKeyLock idempotencyKeyLock,
-            BookingStateTransitionService stateTransitions,
+            SeatStateMachine stateTransitions,
             SeatUpdatePublisher seatUpdatePublisher,
             @Value("${app.booking.checkout-delay:200ms}") Duration checkoutDelay
     ) {
         this.bookingRepository = bookingRepository;
         this.seatRepository = seatRepository;
+        this.bookingSeatRepository = bookingSeatRepository;
         this.idempotencyKeyLock = idempotencyKeyLock;
         this.stateTransitions = stateTransitions;
         this.seatUpdatePublisher = seatUpdatePublisher;
@@ -81,13 +86,15 @@ public class BookingConfirmationServiceImpl implements BookingConfirmationServic
                 || !booking.getLockExpiresAt().isAfter(Instant.now())) {
             throw new LockExpiredException("The booking hold has expired.");
         }
-        if (booking.getStatus() != BookingStatus.LOCKED) {
+        if (booking.getStatus() != BookingStatus.PENDING) {
             throw new IdempotencyConflictException(
                     "The booking has already been confirmed with a different idempotency key."
             );
         }
 
-        List<Seat> seats = seatRepository.findAllByBookingIdOrderByIdAsc(booking.getId());
+        List<BookingSeat> claims =
+                bookingSeatRepository.findActiveClaimsByBookingId(booking.getId());
+        List<Seat> seats = claims.stream().map(BookingSeat::getSeat).toList();
         simulateCheckoutDelay();
         if (!booking.getLockExpiresAt().isAfter(Instant.now())) {
             throw new LockExpiredException("The booking hold expired during checkout.");
@@ -98,7 +105,7 @@ public class BookingConfirmationServiceImpl implements BookingConfirmationServic
 
         bookingRepository.saveAndFlush(booking);
         seatRepository.saveAllAndFlush(seats);
-        Long eventId = booking.getEvent().getId();
+        Long eventId = booking.getShow().getEvent().getId();
         List<Long> confirmedSeatIds = seats.stream().map(Seat::getId).toList();
         seatUpdatePublisher.publishAfterCommit(eventId, "CONFIRMED", confirmedSeatIds);
         return new BookingConfirmationResponse(
@@ -146,8 +153,9 @@ public class BookingConfirmationServiceImpl implements BookingConfirmationServic
     }
 
     private BookingConfirmationResponse toResponse(Booking booking) {
-        List<Long> seatIds = seatRepository.findAllByBookingIdOrderByIdAsc(booking.getId())
+        List<Long> seatIds = bookingSeatRepository.findActiveClaimsByBookingId(booking.getId())
                 .stream()
+                .map(BookingSeat::getSeat)
                 .map(Seat::getId)
                 .toList();
         return new BookingConfirmationResponse(

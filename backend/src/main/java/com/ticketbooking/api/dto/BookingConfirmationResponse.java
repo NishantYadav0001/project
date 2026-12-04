@@ -1,6 +1,6 @@
 package com.ticketbooking.api.dto;
 
-import com.ticketbooking.domain.model.BookingStatus;
+import com.ticketbooking.booking.BookingStatus;
 
 import java.time.Instant;
 import java.util.List;

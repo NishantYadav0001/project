@@ -48,3 +48,7 @@ Remove-Item Env:STRATEGY
 ```
 
 Use the k6 summary for request throughput (`http_reqs`), P95 latency (`http_req_duration`), and `unexpected_failure_rate`. Expected HTTP `409` conflicts are tracked as `seat_lock_conflicts`.
+
+## Database schema
+
+Flyway manages schema changes under `backend/src/main/resources/db/migration`. Fresh databases run the legacy baseline followed by the event/show and booking-claims migration. Existing databases without Flyway history are baselined at version 1 and upgraded without deleting the current event or seat rows. The model is `events → shows → seats` with `bookings`, `booking_seats`, and `idempotency_keys`; an active-claim unique index prevents one seat from having multiple unreleased booking claims.

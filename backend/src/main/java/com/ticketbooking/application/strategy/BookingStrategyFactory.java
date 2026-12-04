@@ -1,7 +1,7 @@
 package com.ticketbooking.application.strategy;
 
 import com.ticketbooking.domain.exception.InvalidStrategyException;
-import com.ticketbooking.domain.model.LockStrategyType;
+import com.ticketbooking.common.LockStrategyType;
 import org.springframework.stereotype.Component;
 
 import java.util.EnumMap;

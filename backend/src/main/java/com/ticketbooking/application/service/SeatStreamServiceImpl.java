@@ -1,7 +1,7 @@
 package com.ticketbooking.application.service;
 
 import com.ticketbooking.domain.exception.EventNotFoundException;
-import com.ticketbooking.infrastructure.persistence.repository.EventRepository;
+import com.ticketbooking.event.EventRepository;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;

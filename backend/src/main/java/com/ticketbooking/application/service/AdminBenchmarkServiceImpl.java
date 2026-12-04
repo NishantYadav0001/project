@@ -1,7 +1,7 @@
 package com.ticketbooking.application.service;
 
 import com.ticketbooking.api.dto.BenchmarkStats;
-import com.ticketbooking.domain.model.SeatStatus;
+import com.ticketbooking.inventory.SeatStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,21 +29,29 @@ public class AdminBenchmarkServiceImpl implements AdminBenchmarkService {
     @Transactional
     public BenchmarkStats resetBenchmarkData() {
         jdbcTemplate.update("""
-                INSERT INTO events (id, name, created_at)
-                VALUES (?, ?, CURRENT_TIMESTAMP)
+                INSERT INTO events (id, name, venue, created_at)
+                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
                 ON CONFLICT (id) DO NOTHING
-                """, EVENT_ID, "Default Event");
+                """, EVENT_ID, "Default Event", "Main Auditorium");
+        jdbcTemplate.update("""
+                INSERT INTO shows (id, event_id, start_time, screen_name)
+                VALUES (?, ?, CURRENT_TIMESTAMP, 'Main Auditorium')
+                ON CONFLICT (id) DO NOTHING
+                """, EVENT_ID, EVENT_ID);
         jdbcTemplate.update("""
                 UPDATE seats
-                SET status = 'AVAILABLE', booking_id = NULL, version = version + 1
-                WHERE event_id = ?
+                SET status = 'AVAILABLE', locked_by = NULL,
+                    hold_expires_at = NULL, version = version + 1
+                WHERE show_id = ?
                 """, EVENT_ID);
+        jdbcTemplate.update("DELETE FROM booking_seats");
         jdbcTemplate.update("DELETE FROM bookings");
+        jdbcTemplate.update("DELETE FROM idempotency_keys");
         jdbcTemplate.update("""
-                INSERT INTO seats (event_id, seat_number, status)
+                INSERT INTO seats (show_id, seat_number, status)
                 SELECT ?, 'S' || LPAD(series.seat_number::text, 3, '0'), 'AVAILABLE'
                 FROM generate_series(1, ?) AS series(seat_number)
-                ON CONFLICT (event_id, seat_number) DO NOTHING
+                ON CONFLICT (show_id, seat_number) DO NOTHING
                 """, EVENT_ID, SEAT_COUNT);
         seatUpdatePublisher.publishAfterCommit(EVENT_ID, "RESET", List.of());
         return getStats();
@@ -60,7 +68,7 @@ public class AdminBenchmarkServiceImpl implements AdminBenchmarkService {
 
     private long count(SeatStatus status) {
         Long count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM seats WHERE event_id = ? AND status = ?",
+                "SELECT COUNT(*) FROM seats WHERE show_id = ? AND status = ?",
                 Long.class,
                 EVENT_ID,
                 status.name()

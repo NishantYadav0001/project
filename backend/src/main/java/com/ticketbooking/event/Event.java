@@ -1,4 +1,4 @@
-package com.ticketbooking.domain.model;
+package com.ticketbooking.event;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -21,14 +21,18 @@ public class Event {
     @Column(nullable = false, length = 200)
     private String name;
 
+    @Column(nullable = false, length = 200)
+    private String venue = "Main Auditorium";
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
     protected Event() {
     }
 
-    public Event(String name) {
+    public Event(String name, String venue) {
         this.name = name;
+        this.venue = venue;
     }
 
     @PrePersist
@@ -44,6 +48,10 @@ public class Event {
 
     public String getName() {
         return name;
+    }
+
+    public String getVenue() {
+        return venue;
     }
 
     public Instant getCreatedAt() {

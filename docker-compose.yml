@@ -14,6 +14,11 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
 
   redis:
     image: redis:7
@@ -26,6 +31,193 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+
+  kafka:
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_NUM_PARTITIONS: 8
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    ports:
+      - "9092:9092"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    deploy:
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 768M
+
+  selector:
+    build:
+      context: ./selector
+      dockerfile: Dockerfile
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      SELECTOR_POLICY: ${SELECTOR_POLICY:-P0}
+      SELECTOR_FIXED_STRATEGY: ${SELECTOR_FIXED_STRATEGY:-CONSTRAINT}
+      SELECTOR_MODEL_DIR: ${SELECTOR_MODEL_DIR:-/app/models}
+      SELECTOR_WINDOW_SECONDS: ${SELECTOR_WINDOW_SECONDS:-1}
+      SELECTOR_MINIMUM_DWELL_SECONDS: ${SELECTOR_MINIMUM_DWELL_SECONDS:-10}
+      SELECTOR_MINIMUM_DELTA: ${SELECTOR_MINIMUM_DELTA:-0.05}
+      SELECTOR_DECISION_TTL_SECONDS: ${SELECTOR_DECISION_TTL_SECONDS:-10}
+      SELECTOR_TARGET_RPS: ${SELECTOR_TARGET_RPS:-100}
+      SELECTOR_LATENCY_CAP_MS: ${SELECTOR_LATENCY_CAP_MS:-5000}
+      SELECTOR_SLO_MS: ${SELECTOR_SLO_MS:-500}
+      SELECTOR_REWARD_LAMBDA: ${SELECTOR_REWARD_LAMBDA:-2.0}
+      SELECTOR_THRESHOLD_RPS: ${SELECTOR_THRESHOLD_RPS:-50}
+      SELECTOR_THRESHOLD_P95_MS: ${SELECTOR_THRESHOLD_P95_MS:-500}
+      SELECTOR_THRESHOLD_CONFLICT_RATE: ${SELECTOR_THRESHOLD_CONFLICT_RATE:-0.25}
+      SELECTOR_LINUCB_ALPHA: ${SELECTOR_LINUCB_ALPHA:-0.5}
+      SELECTOR_RIDGE_LAMBDA: ${SELECTOR_RIDGE_LAMBDA:-1.0}
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - "8090:8090"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+
+  api1:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: jdbc:postgresql://postgres:5432/ticketing
+      DATABASE_USERNAME: ticket_app
+      DATABASE_PASSWORD: ticket_dev_password
+      REDIS_URL: redis://redis:6379
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      S6_KAFKA_ENABLED: ${S6_KAFKA_ENABLED:-true}
+      EXPERIMENT_MODE: "true"
+      STRATEGY_SELECTOR_ENABLED: "${STRATEGY_SELECTOR_ENABLED:-true}"
+      MOCK_PAYMENT_FAILURE_RATE: ${MOCK_PAYMENT_FAILURE_RATE:-0.0}
+      BOOKING_HOLD_DURATION: ${BOOKING_HOLD_DURATION:-PT5M}
+      BOOKING_SWEEPER_INTERVAL_MS: ${BOOKING_SWEEPER_INTERVAL_MS:-30000}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      selector:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+
+  api2:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: jdbc:postgresql://postgres:5432/ticketing
+      DATABASE_USERNAME: ticket_app
+      DATABASE_PASSWORD: ticket_dev_password
+      REDIS_URL: redis://redis:6379
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      S6_KAFKA_ENABLED: ${S6_KAFKA_ENABLED:-true}
+      EXPERIMENT_MODE: "true"
+      STRATEGY_SELECTOR_ENABLED: "${STRATEGY_SELECTOR_ENABLED:-true}"
+      MOCK_PAYMENT_FAILURE_RATE: ${MOCK_PAYMENT_FAILURE_RATE:-0.0}
+      BOOKING_HOLD_DURATION: ${BOOKING_HOLD_DURATION:-PT5M}
+      BOOKING_SWEEPER_INTERVAL_MS: ${BOOKING_SWEEPER_INTERVAL_MS:-30000}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      selector:
+        condition: service_healthy
+    profiles: ["three"]
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+
+  api3:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: jdbc:postgresql://postgres:5432/ticketing
+      DATABASE_USERNAME: ticket_app
+      DATABASE_PASSWORD: ticket_dev_password
+      REDIS_URL: redis://redis:6379
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      S6_KAFKA_ENABLED: ${S6_KAFKA_ENABLED:-true}
+      EXPERIMENT_MODE: "true"
+      STRATEGY_SELECTOR_ENABLED: "${STRATEGY_SELECTOR_ENABLED:-true}"
+      MOCK_PAYMENT_FAILURE_RATE: ${MOCK_PAYMENT_FAILURE_RATE:-0.0}
+      BOOKING_HOLD_DURATION: ${BOOKING_HOLD_DURATION:-PT5M}
+      BOOKING_SWEEPER_INTERVAL_MS: ${BOOKING_SWEEPER_INTERVAL_MS:-30000}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      selector:
+        condition: service_healthy
+    profiles: ["three"]
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+
+  nginx:
+    image: nginx:1.27-alpine
+    depends_on:
+      - api1
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+
+  nginx-three:
+    image: nginx:1.27-alpine
+    depends_on:
+      - api1
+      - api2
+      - api3
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx-three.conf:/etc/nginx/nginx.conf:ro
+    profiles: ["three"]
 
 volumes:
   postgres_data:

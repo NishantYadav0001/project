@@ -47,7 +47,7 @@ public class JvmLocalSeatLockStrategy implements SeatLockStrategy {
             return reservationTransaction.reserve(
                     normalized,
                     idempotencyKey,
-                    LockAcquisitionMode.NAIVE
+                    LockAcquisitionMode.JVM_LOCAL
             );
         } finally {
             for (int i = acquired.size() - 1; i >= 0; i--) {

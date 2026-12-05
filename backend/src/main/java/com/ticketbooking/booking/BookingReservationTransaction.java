@@ -109,9 +109,11 @@ public class BookingReservationTransaction {
                 show, request.userId(), UUID.randomUUID(), expiresAt
         ));
         if (acquisitionMode == LockAcquisitionMode.NAIVE
+                || acquisitionMode == LockAcquisitionMode.JVM_LOCAL
                 || acquisitionMode == LockAcquisitionMode.NONE) {
             for (Seat seat : seats) {
-                if (acquisitionMode == LockAcquisitionMode.NAIVE) {
+                if (acquisitionMode == LockAcquisitionMode.NAIVE
+                        || acquisitionMode == LockAcquisitionMode.JVM_LOCAL) {
                     String status = jdbcTemplate.queryForObject(
                             "SELECT status FROM seats WHERE id = ? AND show_id = ?",
                             String.class,

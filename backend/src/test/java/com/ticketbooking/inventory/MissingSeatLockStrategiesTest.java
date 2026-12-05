@@ -28,7 +28,7 @@ class MissingSeatLockStrategiesTest {
         org.mockito.Mockito.when(transaction.reserve(
                 org.mockito.ArgumentMatchers.any(ReserveBookingRequest.class),
                 org.mockito.ArgumentMatchers.anyString(),
-                org.mockito.ArgumentMatchers.eq(LockAcquisitionMode.NAIVE)
+                org.mockito.ArgumentMatchers.eq(LockAcquisitionMode.JVM_LOCAL)
         )).thenAnswer(invocation -> {
             int now = active.incrementAndGet();
             maximumActive.accumulateAndGet(now, Math::max);

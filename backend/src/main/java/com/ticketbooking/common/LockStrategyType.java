@@ -7,5 +7,6 @@ public enum LockStrategyType {
     PESSIMISTIC,
     CONSTRAINT,
     REDIS,
-    REDIS_NO_BACKSTOP
+    REDIS_NO_BACKSTOP,
+    QUEUE_SERIALIZED
 }

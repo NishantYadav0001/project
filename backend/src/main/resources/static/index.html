@@ -45,15 +45,17 @@
                 <h1 class="text-lg font-bold tracking-tight text-white sm:text-xl">
                   Concurrent Ticket Booking
                 </h1>
-                <span
+                <button
                   id="sseBadge"
+                  type="button"
+                  title="Click to reconnect SSE stream"
                   class="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-300"
                 >
                   <span id="sseDot" class="h-2 w-2 animate-pulse rounded-full bg-amber-400"></span>
                   <span id="sseLabel">Reconnecting</span>
-                </span>
+                </button>
               </div>
-              <p class="text-xs text-slate-400">
+              <p id="eventSubtitle" class="text-xs text-slate-400">
                 Event #1 · Main Auditorium · Strategy:
                 <span id="activeStrategyPill" class="font-semibold text-blue-300">REDIS</span>
               </p>
@@ -119,8 +121,18 @@
           id="evaluatorPanel"
           class="mt-4 hidden rounded-2xl border border-slate-800 bg-slate-900/90 p-4"
         >
-          <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div class="flex flex-wrap items-center gap-3">
+              <label class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Show
+                <select
+                  id="showSelect"
+                  class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-medium normal-case tracking-normal text-slate-100"
+                >
+                  <option value="1">Event #1 · Main Auditorium</option>
+                </select>
+              </label>
+
               <label for="strategySelect" class="text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Concurrency Strategy
               </label>
@@ -131,10 +143,30 @@
                 <option value="REDIS" selected>REDIS — Distributed Lock (Recommended Default)</option>
                 <option value="PESSIMISTIC">PESSIMISTIC — SELECT ... FOR UPDATE</option>
                 <option value="OPTIMISTIC">OPTIMISTIC — JPA @Version Conflict</option>
+                <option value="QUEUE_SERIALIZED">QUEUE_SERIALIZED — Kafka Single-Writer (S6)</option>
               </select>
-              <span class="text-xs text-slate-400">
-                Sent via the <code class="rounded bg-slate-800 px-1.5 py-0.5 text-slate-200">X-Lock-Strategy</code> header
-              </span>
+
+              <label class="flex items-center gap-2 text-xs text-slate-300">
+                <span class="font-semibold uppercase tracking-wider text-slate-400">Payment Delay (ms)</span>
+                <input
+                  id="simulateDelayInput"
+                  type="number"
+                  min="0"
+                  step="100"
+                  value="0"
+                  placeholder="0"
+                  class="w-24 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100"
+                />
+              </label>
+
+              <label class="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                <input
+                  id="simulateFailureInput"
+                  type="checkbox"
+                  class="h-4 w-4 rounded border-slate-600 bg-slate-950 text-rose-500"
+                />
+                <span>Simulate Payment Failure</span>
+              </label>
             </div>
 
             <div class="flex items-center gap-2.5">
@@ -321,18 +353,86 @@
       </div>
     </main>
 
+    <section class="mx-auto mb-10 max-w-7xl px-4 sm:px-6" aria-labelledby="advancedApiTitle">
+      <div class="rounded-3xl border border-slate-800/90 bg-slate-900/60 p-5 shadow-xl shadow-black/20 sm:p-7">
+        <div class="mb-5">
+          <h2 id="advancedApiTitle" class="text-base font-semibold text-white">Additional API flows</h2>
+          <p class="mt-1 text-sm text-slate-400">
+            Inspect event-level inventory or try the legacy lock and confirm endpoints. Legacy locks apply to the event's first show.
+          </p>
+        </div>
+
+        <div class="grid gap-5 lg:grid-cols-2">
+          <div class="rounded-2xl border border-slate-800 bg-slate-950/60 p-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 class="text-sm font-semibold text-white">Event inventory</h3>
+                <p class="mt-1 text-xs text-slate-400">GET /api/events/{eventId}/seats</p>
+              </div>
+              <button
+                id="fetchEventSeatsBtn"
+                type="button"
+                class="rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60"
+              >
+                Fetch event seats
+              </button>
+            </div>
+            <p id="eventInventorySummary" class="mt-3 text-xs text-slate-400" aria-live="polite">
+              Inventory has not been requested.
+            </p>
+          </div>
+
+          <div class="rounded-2xl border border-slate-800 bg-slate-950/60 p-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 class="text-sm font-semibold text-white">Legacy booking flow</h3>
+                <p class="mt-1 text-xs text-slate-400">POST /api/bookings/lock → POST /api/bookings/confirm</p>
+              </div>
+              <span id="legacySelectionSummary" class="text-xs text-slate-400" aria-live="polite">Select seats on the map.</span>
+            </div>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <button
+                id="legacyLockBtn"
+                type="button"
+                disabled
+                class="rounded-xl border border-blue-500/40 bg-blue-500/15 px-3.5 py-2 text-xs font-semibold text-blue-100 transition hover:bg-blue-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Acquire legacy lock
+              </button>
+              <button
+                id="legacyConfirmBtn"
+                type="button"
+                disabled
+                class="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Confirm legacy booking
+              </button>
+            </div>
+            <p id="legacyLockSummary" class="mt-3 hidden text-xs text-blue-200" aria-live="polite"></p>
+            <pre id="legacyApiResult" class="mt-3 hidden max-h-48 overflow-auto rounded-xl border border-slate-800 bg-slate-950 p-3 text-[11px] leading-5 text-slate-300" aria-live="polite"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <script>
       (() => {
-        const EVENT_ID = 1;
-        const SHOW_ID = 1;
+        let eventId = 1;
+        let showId = 1;
         const POLL_INTERVAL_MS = 2000;
         const MAX_SSE_ERRORS = 3;
         const SESSION_USER_KEY = 'ticketbooking.session.userId';
-        const SESSION_HOLD_KEY = `ticketbooking.session.hold.event.${EVENT_ID}`;
-        const VALID_STRATEGIES = new Set(['REDIS', 'PESSIMISTIC', 'OPTIMISTIC']);
+        const SESSION_LEGACY_HOLD_PREFIX = 'ticketbooking.session.legacy-hold.event.';
+        const VALID_STRATEGIES = new Set(['REDIS', 'PESSIMISTIC', 'OPTIMISTIC', 'QUEUE_SERIALIZED']);
+
+        function sessionHoldKey() {
+          return `ticketbooking.session.hold.show.${showId}`;
+        }
 
         // --- State (strictly sourced from backend + per-tab sessionStorage) ---
+        let catalogEvents = [];
         let seats = [];
+        let legacyLock = null;
         let stats = { available: 0, locked: 0, booked: 0, total: 0 };
         let hasLoadedOnce = false;
         let selectedSeatIds = new Set();
@@ -353,6 +453,7 @@
         const sseBadge = document.getElementById('sseBadge');
         const sseDot = document.getElementById('sseDot');
         const sseLabel = document.getElementById('sseLabel');
+        const eventSubtitle = document.getElementById('eventSubtitle');
         const activeStrategyPill = document.getElementById('activeStrategyPill');
         const userIdInput = document.getElementById('userIdInput');
         const checkoutUserBadge = document.getElementById('checkoutUserBadge');
@@ -364,9 +465,19 @@
         const evaluatorToggleBtn = document.getElementById('evaluatorToggleBtn');
         const evaluatorChevron = document.getElementById('evaluatorChevron');
         const evaluatorPanel = document.getElementById('evaluatorPanel');
+        const showSelect = document.getElementById('showSelect');
         const strategySelect = document.getElementById('strategySelect');
+        const simulateDelayInput = document.getElementById('simulateDelayInput');
+        const simulateFailureInput = document.getElementById('simulateFailureInput');
         const refreshNowBtn = document.getElementById('refreshNowBtn');
         const resetEventBtn = document.getElementById('resetEventBtn');
+        const fetchEventSeatsBtn = document.getElementById('fetchEventSeatsBtn');
+        const eventInventorySummary = document.getElementById('eventInventorySummary');
+        const legacySelectionSummary = document.getElementById('legacySelectionSummary');
+        const legacyLockBtn = document.getElementById('legacyLockBtn');
+        const legacyConfirmBtn = document.getElementById('legacyConfirmBtn');
+        const legacyLockSummary = document.getElementById('legacyLockSummary');
+        const legacyApiResult = document.getElementById('legacyApiResult');
 
         const errorBanner = document.getElementById('errorBanner');
         const errorBannerText = document.getElementById('errorBannerText');
@@ -416,7 +527,7 @@
 
         function loadHoldFromSession() {
           try {
-            const raw = sessionStorage.getItem(SESSION_HOLD_KEY);
+            const raw = sessionStorage.getItem(sessionHoldKey());
             if (!raw) return null;
             const parsed = JSON.parse(raw);
             if (!parsed || !parsed.bookingId || !parsed.lockToken || !Array.isArray(parsed.seatIds)) {
@@ -464,10 +575,51 @@
         function saveHoldToSession(hold) {
           currentHold = hold;
           if (!hold) {
-            sessionStorage.removeItem(SESSION_HOLD_KEY);
+            sessionStorage.removeItem(sessionHoldKey());
             return;
           }
-          sessionStorage.setItem(SESSION_HOLD_KEY, JSON.stringify(hold));
+          sessionStorage.setItem(sessionHoldKey(), JSON.stringify(hold));
+        }
+
+        function loadLegacyLock(forEventId) {
+          try {
+            const raw = sessionStorage.getItem(`${SESSION_LEGACY_HOLD_PREFIX}${forEventId}`);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (
+              !parsed ||
+              parsed.eventId !== forEventId ||
+              !parsed.bookingId ||
+              !parsed.lockToken ||
+              !Array.isArray(parsed.seatIds)
+            ) {
+              return null;
+            }
+            if (parsed.lockExpiresAt && Date.parse(parsed.lockExpiresAt) <= Date.now()) {
+              sessionStorage.removeItem(`${SESSION_LEGACY_HOLD_PREFIX}${forEventId}`);
+              return null;
+            }
+            return parsed;
+          } catch {
+            return null;
+          }
+        }
+
+        function saveLegacyLock(lock) {
+          legacyLock = lock;
+          if (!lock) {
+            sessionStorage.removeItem(`${SESSION_LEGACY_HOLD_PREFIX}${eventId}`);
+            return;
+          }
+          sessionStorage.setItem(
+            `${SESSION_LEGACY_HOLD_PREFIX}${lock.eventId}`,
+            JSON.stringify(lock),
+          );
+        }
+
+        function showLegacyApiResult(value) {
+          legacyApiResult.textContent = JSON.stringify(value, null, 2);
+          legacyApiResult.classList.remove('hidden');
         }
 
         // --- Notifications & Error Banner ---
@@ -530,14 +682,64 @@
           return payload;
         }
 
+        // --- Event & Show Catalog (GET /api/events) ---
+        async function loadEventCatalog() {
+          const events = await apiJson('/api/events');
+          if (!Array.isArray(events) || events.length === 0) {
+            throw new Error('The event catalog is empty.');
+          }
+          if (!events.some((item) => Array.isArray(item.shows) && item.shows.length > 0)) {
+            throw new Error('The event catalog has no scheduled shows.');
+          }
+          catalogEvents = events;
+          renderShowSelector();
+          updateSubtitle();
+        }
+
+        function renderShowSelector() {
+          showSelect.replaceChildren();
+          let matchedCurrent = false;
+          for (const ev of catalogEvents) {
+            const shows = Array.isArray(ev.shows) ? ev.shows : [];
+            for (const show of shows) {
+              const option = document.createElement('option');
+              option.value = `${ev.id}:${show.id}`;
+              option.textContent = `${ev.name} · ${ev.venue} · ${show.screenName}`;
+              if (ev.id === eventId && show.id === showId) {
+                option.selected = true;
+                matchedCurrent = true;
+              }
+              showSelect.append(option);
+            }
+          }
+          if (!matchedCurrent && catalogEvents[0]?.shows?.[0]) {
+            eventId = catalogEvents[0].id;
+            showId = catalogEvents[0].shows[0].id;
+            showSelect.selectedIndex = 0;
+          }
+          legacyLock = loadLegacyLock(eventId);
+        }
+
+        function updateSubtitle() {
+          const ev = catalogEvents.find((item) => item.id === eventId);
+          const show = ev?.shows?.find((item) => item.id === showId);
+          const label = ev && show
+            ? `${ev.name} · ${ev.venue} (${show.screenName})`
+            : `Event #${eventId} · Show #${showId}`;
+          eventSubtitle.innerHTML =
+            `${escapeHtml(label)} · Strategy: ` +
+            `<span id="activeStrategyPill" class="font-semibold text-blue-300">${escapeHtml(activeStrategy)}</span>`;
+        }
+
         // --- Backend Data Fetching & Reconciliation ---
         async function fetchBackendState() {
           try {
-            const [fetchedSeats, fetchedStats] = await Promise.all([
-              apiJson(`/api/shows/${SHOW_ID}/seats`),
-              apiJson('/api/admin/stats'),
-            ]);
-            applyBackendData(fetchedSeats, fetchedStats);
+            const requests = [apiJson(`/api/shows/${showId}/seats`)];
+            if (showId === 1) {
+              requests.push(apiJson('/api/admin/stats'));
+            }
+            const [fetchedSeats, fetchedStats] = await Promise.all(requests);
+            applyBackendData(fetchedSeats, fetchedStats || null);
             hideErrorBanner();
           } catch (error) {
             showErrorBanner(`Backend sync failed: ${error.message}`);
@@ -611,6 +813,35 @@
           renderStats();
           renderSeatGrid();
           renderCheckoutPanel();
+          renderAdditionalApiFlows();
+        }
+
+        function renderAdditionalApiFlows() {
+          const firstShow = catalogEvents
+            .find((item) => item.id === eventId)
+            ?.shows
+            ?.slice()
+            .sort((a, b) => a.id - b.id)[0];
+          const legacyShowIsActive = Boolean(firstShow && firstShow.id === showId);
+          const sortedIds = [...selectedSeatIds].sort((a, b) => a - b);
+          legacySelectionSummary.textContent = legacyLock
+            ? `Legacy booking #${legacyLock.bookingId} is holding ${legacyLock.seatIds.length} seat(s).`
+            : `${sortedIds.length} seat(s) selected${legacyShowIsActive ? '' : ' · switch to this event’s first show to use legacy lock'}.`;
+          legacyLockBtn.disabled =
+            isSubmitting ||
+            Boolean(currentHold) ||
+            Boolean(legacyLock) ||
+            sortedIds.length === 0 ||
+            !legacyShowIsActive;
+
+          const lockBelongsToCurrentShow =
+            legacyLock && legacyLock.eventId === eventId && legacyLock.showId === showId;
+          legacyConfirmBtn.disabled = isSubmitting || !lockBelongsToCurrentShow;
+          legacyLockSummary.classList.toggle('hidden', !legacyLock);
+          if (legacyLock) {
+            legacyLockSummary.textContent =
+              `Booking #${legacyLock.bookingId} · ${legacyLock.seatIds.length} seat(s) · expires ${new Date(legacyLock.lockExpiresAt).toLocaleTimeString()}`;
+          }
         }
 
         function renderStats() {
@@ -756,7 +987,7 @@
 
           if (!pendingReserveRequest) {
             pendingReserveRequest = {
-              showId: SHOW_ID,
+              showId,
               seatIds: [...selectedSeatIds].sort((a, b) => a - b),
               userId: userIdInput.value.trim(),
             };
@@ -817,6 +1048,11 @@
         async function handleConfirmBooking() {
           if (isSubmitting || !currentHold) return;
 
+          const parsedDelay = Number(simulateDelayInput.value);
+          const simulateDelayMs =
+            Number.isFinite(parsedDelay) && parsedDelay > 0 ? Math.floor(parsedDelay) : 0;
+          const simulateFailure = Boolean(simulateFailureInput.checked);
+
           isSubmitting = true;
           confirmBookingBtn.textContent = 'Confirming…';
           renderSeatGrid();
@@ -833,6 +1069,8 @@
                 },
                 body: JSON.stringify({
                   userId: userIdInput.value.trim(),
+                  simulateDelayMs,
+                  simulateFailure,
                 }),
               },
             );
@@ -850,8 +1088,24 @@
             showToast('Booking Confirmed', `Seats ${confirmedLabels} booked successfully.`, 'success');
             await fetchBackendState();
           } catch (error) {
-            if (error.status === 409) {
+            const payload = error.payload || {};
+            if (error.status === 409 && payload.status === 'REFUND_REQUIRED') {
+              saveHoldToSession(null);
+              const refText = payload.paymentReference
+                ? ` (Ref: ${payload.paymentReference})`
+                : '';
+              showToast('409 Refund Required', `${error.message}${refText}`, 'conflict');
+            } else if (error.status === 409) {
               showToast('409 Conflict', error.message, 'conflict');
+            } else if (error.status === 402) {
+              // Rotate Idempotency-Key after a declined payment so fixing simulateFailure can retry cleanly
+              if (currentHold) {
+                saveHoldToSession({
+                  ...currentHold,
+                  confirmIdempotencyKey: crypto.randomUUID(),
+                });
+              }
+              showToast('402 Payment Declined', error.message, 'error');
             } else if (error.status === 410) {
               saveHoldToSession(null);
               showToast('Hold Expired (410)', error.message, 'conflict');
@@ -868,15 +1122,21 @@
 
         async function handleResetEvent() {
           if (isSubmitting) return;
+          if (!window.confirm('Reset Event #1? This releases its active holds and clears its bookings.')) return;
           isSubmitting = true;
           resetEventBtn.disabled = true;
           resetEventBtn.textContent = 'Resetting…';
 
           try {
             const newStats = await apiJson('/api/admin/reset', { method: 'POST' });
-            selectedSeatIds.clear();
-            saveHoldToSession(null);
-            receiptPanel.classList.add('hidden');
+            sessionStorage.removeItem(`${SESSION_LEGACY_HOLD_PREFIX}1`);
+            sessionStorage.removeItem('ticketbooking.session.hold.show.1');
+            if (eventId === 1) {
+              selectedSeatIds.clear();
+              currentHold = null;
+              legacyLock = null;
+              receiptPanel.classList.add('hidden');
+            }
             stats = newStats;
             await fetchBackendState();
             showToast('Event Reset', 'All 50 seats restored to AVAILABLE.', 'success');
@@ -886,6 +1146,118 @@
             isSubmitting = false;
             resetEventBtn.disabled = false;
             resetEventBtn.textContent = 'Reset Event';
+          }
+        }
+
+        async function handleFetchEventSeats() {
+          fetchEventSeatsBtn.disabled = true;
+          fetchEventSeatsBtn.textContent = 'Fetching…';
+          try {
+            const eventSeats = await apiJson(`/api/events/${eventId}/seats`);
+            if (!Array.isArray(eventSeats)) {
+              throw new Error('The event inventory response was not a seat list.');
+            }
+            const inventoryStats = computeStatsFromSeats(eventSeats);
+            eventInventorySummary.textContent =
+              `Event #${eventId}: ${inventoryStats.total} seats · ${inventoryStats.available} available · ${inventoryStats.locked} locked · ${inventoryStats.booked} booked.`;
+            showToast('Event Inventory Loaded', `${inventoryStats.total} seats returned for Event #${eventId}.`, 'success');
+          } catch (error) {
+            eventInventorySummary.textContent = `Unable to load event inventory: ${error.message}`;
+            showToast('Event Inventory Failed', error.message, 'error');
+          } finally {
+            fetchEventSeatsBtn.disabled = false;
+            fetchEventSeatsBtn.textContent = 'Fetch event seats';
+          }
+        }
+
+        async function handleLegacyLock() {
+          if (
+            isSubmitting ||
+            currentHold ||
+            legacyLock ||
+            selectedSeatIds.size === 0
+          ) return;
+
+          const firstShow = catalogEvents
+            .find((item) => item.id === eventId)
+            ?.shows
+            ?.slice()
+            .sort((a, b) => a.id - b.id)[0];
+          if (!firstShow || firstShow.id !== showId) {
+            showToast('Legacy Lock Unavailable', 'The legacy endpoint locks seats on the event’s first show only.', 'error');
+            return;
+          }
+
+          isSubmitting = true;
+          renderAll();
+          try {
+            const response = await apiJson(
+              `/api/bookings/lock?strategy=${encodeURIComponent(activeStrategy)}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  eventId,
+                  seatIds: [...selectedSeatIds].sort((a, b) => a - b),
+                }),
+              },
+            );
+            const lock = {
+              eventId,
+              showId,
+              bookingId: response.bookingId,
+              lockToken: response.lockToken,
+              lockExpiresAt: response.lockExpiresAt,
+              seatIds: response.seatIds,
+              strategy: response.strategy || activeStrategy,
+              confirmIdempotencyKey: crypto.randomUUID(),
+            };
+            saveLegacyLock(lock);
+            selectedSeatIds.clear();
+            showLegacyApiResult(response);
+            showToast('Legacy Seats Locked', `Booking #${response.bookingId} is ready to confirm.`, 'success');
+            await fetchBackendState();
+          } catch (error) {
+            showToast('Legacy Lock Failed', error.message, 'error');
+            await fetchBackendState();
+          } finally {
+            isSubmitting = false;
+            renderAll();
+          }
+        }
+
+        async function handleLegacyConfirm() {
+          if (isSubmitting || !legacyLock || legacyLock.eventId !== eventId || legacyLock.showId !== showId) {
+            return;
+          }
+          isSubmitting = true;
+          renderAll();
+          try {
+            const response = await apiJson('/api/bookings/confirm', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Idempotency-Key': legacyLock.confirmIdempotencyKey,
+              },
+              body: JSON.stringify({
+                bookingId: legacyLock.bookingId,
+                lockToken: legacyLock.lockToken,
+              }),
+            });
+            saveLegacyLock(null);
+            showLegacyApiResult(response);
+            showToast(
+              'Legacy Booking Confirmed',
+              `Booking #${response.bookingId} · ${(response.seatIds || []).length} seat(s) · ${response.status}.`,
+              'success',
+            );
+            await fetchBackendState();
+          } catch (error) {
+            showToast('Legacy Confirmation Failed', error.message, 'error');
+            await fetchBackendState();
+          } finally {
+            isSubmitting = false;
+            renderAll();
           }
         }
 
@@ -933,7 +1305,7 @@
             return;
           }
 
-          const source = new EventSource(`/api/events/${EVENT_ID}/stream`);
+          const source = new EventSource(`/api/events/${eventId}/stream`);
           sseSource = source;
 
           const markConnected = () => {
@@ -1012,15 +1384,45 @@
           evaluatorChevron.classList.toggle('rotate-180', !isOpen);
         });
 
+        showSelect.addEventListener('change', (e) => {
+          const [nextEventId, nextShowId] = e.target.value.split(':').map(Number);
+          if (!nextEventId || !nextShowId) return;
+          eventId = nextEventId;
+          showId = nextShowId;
+          selectedSeatIds.clear();
+          pendingReserveKey = null;
+          pendingReserveRequest = null;
+          currentHold = loadHoldFromSession();
+          legacyLock = loadLegacyLock(eventId);
+          updateSubtitle();
+          fetchBackendState();
+          connectSseStream();
+        });
+
         strategySelect.addEventListener('change', (e) => {
           const chosen = e.target.value;
           activeStrategy = VALID_STRATEGIES.has(chosen) ? chosen : 'REDIS';
-          activeStrategyPill.textContent = activeStrategy;
+          const pill = document.getElementById('activeStrategyPill');
+          if (pill) pill.textContent = activeStrategy;
           showToast('Strategy Updated', `Lock requests now use ${activeStrategy}.`, 'info');
         });
 
-        refreshNowBtn.addEventListener('click', fetchBackendState);
+        sseBadge.addEventListener('click', () => {
+          if (!sseConnected) {
+            connectSseStream();
+          }
+        });
+
+        refreshNowBtn.addEventListener('click', () => {
+          fetchBackendState();
+          if (!sseConnected) {
+            connectSseStream();
+          }
+        });
         resetEventBtn.addEventListener('click', handleResetEvent);
+        fetchEventSeatsBtn.addEventListener('click', handleFetchEventSeats);
+        legacyLockBtn.addEventListener('click', handleLegacyLock);
+        legacyConfirmBtn.addEventListener('click', handleLegacyConfirm);
         retryFetchBtn.addEventListener('click', fetchBackendState);
         lockSeatsBtn.addEventListener('click', handleLockSeats);
         confirmBookingBtn.addEventListener('click', handleConfirmBooking);
@@ -1031,11 +1433,23 @@
         });
 
         // --- Bootstrap ---
-        initUserId();
-        startCountdownTicker();
-        setSseStatus(false);
-        fetchBackendState();
-        connectSseStream();
+        async function initialize() {
+          initUserId();
+          startCountdownTicker();
+          setSseStatus(false);
+          try {
+            await loadEventCatalog();
+          } catch (error) {
+            showErrorBanner(`Event catalog failed: ${error.message}`);
+          }
+          currentHold = loadHoldFromSession();
+          legacyLock = loadLegacyLock(eventId);
+          updateSubtitle();
+          await fetchBackendState();
+          connectSseStream();
+        }
+
+        initialize();
       })();
     </script>
   </body>

@@ -21,6 +21,22 @@ spring:
     baseline-on-migrate: true
     baseline-version: 1
     baseline-description: legacy-schema
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+    consumer:
+      group-id: ticket-booking-s6-writers
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      properties:
+        max.poll.records: 32
+    listener:
+      auto-startup: ${S6_KAFKA_ENABLED:false}
+      concurrency: 1
 
 app:
   experiment:
@@ -34,9 +50,18 @@ app:
     checkout-delay: ${BOOKING_CHECKOUT_DELAY:200ms}
     sweeper-interval-ms: ${BOOKING_SWEEPER_INTERVAL_MS:30000}
     default-lock-strategy: ${BOOKING_LOCK_STRATEGY:REDIS}
+    selector:
+      enabled: ${STRATEGY_SELECTOR_ENABLED:false}
   locking:
     wait-time: ${SEAT_LOCK_WAIT_TIME:PT2S}
     redis-lease: ${SEAT_LOCK_REDIS_LEASE:PT10S}
+    s6:
+      kafka-enabled: ${S6_KAFKA_ENABLED:false}
+      topic: ${S6_KAFKA_TOPIC:seat-allocations}
+      partitions: ${S6_KAFKA_PARTITIONS:8}
+      waiting-room-permits: ${S6_WAITING_ROOM_PERMITS:256}
+      admit-timeout: ${S6_ADMIT_TIMEOUT:PT5S}
+      execution-timeout: ${S6_EXECUTION_TIMEOUT:PT10S}
   payment:
     delay: ${MOCK_PAYMENT_DELAY:200ms}
     delay-min-ms: ${MOCK_PAYMENT_DELAY_MIN_MS:200}

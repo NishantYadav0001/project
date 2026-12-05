@@ -17,6 +17,9 @@ import com.ticketbooking.domain.exception.SeatNotFoundException;
 import com.ticketbooking.domain.exception.ShowNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -53,6 +56,22 @@ public class GlobalRestExceptionHandler {
             HttpServletRequest request
     ) {
         return error(HttpStatus.CONFLICT, exception.getMessage(), request);
+    }
+
+    @ExceptionHandler({
+            OptimisticLockingFailureException.class,
+            PessimisticLockingFailureException.class,
+            DataIntegrityViolationException.class
+    })
+    public ResponseEntity<ApiError> handleDatabaseContention(
+            RuntimeException exception,
+            HttpServletRequest request
+    ) {
+        return error(
+                HttpStatus.CONFLICT,
+                "Concurrent seat state conflict; please retry.",
+                request
+        );
     }
 
     @ExceptionHandler(BookingNotFoundException.class)

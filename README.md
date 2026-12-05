@@ -1,6 +1,6 @@
 # Concurrent Online Ticket Booking System
 
-High-contention ticket booking system built with **Java 17+**, **Spring Boot 3.5**, **PostgreSQL 16**, **Redis (Redisson)**, **Grafana k6**, and a single-page live UI (`backend/src/main/resources/static/index.html`).
+High-contention ticket booking system built with **Java 17+**, **Spring Boot 3.5**, **PostgreSQL 16**, **Redis (Redisson)**, **Grafana k6**, and a **React/Vite live UI** in `frontend/`.
 
 ## Running the System
 
@@ -16,11 +16,23 @@ docker compose up -d
 mvn -f backend\pom.xml spring-boot:run
 ```
 
-3. Open the live booking UI in two browser windows (e.g., Edge and Brave) at:
+3. In a separate terminal, install and start the React UI:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+4. Open the UI in two browser windows (e.g., Edge and Brave) at:
 
 ```text
-http://localhost:8080/
+http://localhost:5173/
 ```
+
+Vite forwards `/api` requests and the SSE stream to Spring Boot on `http://localhost:8080`; no backend CORS configuration is needed for local development. The UI includes event/show selection, live seat updates, reserve/confirm/release, idempotency replay controls, payment failure/late-payment simulation, telemetry, and legacy endpoint test tools. Legacy locks apply to the event's first show.
+
+To verify a production bundle, run `npm run build` from `frontend\`. The backend still contains its previous static UI under `backend/src/main/resources/static/`.
 
 ## API Endpoints
 
@@ -138,6 +150,51 @@ curl.exe -i -X POST "http://localhost:8080/api/bookings/$lateBookingId/confirm" 
   --data-raw '{"userId":"buyer-late","simulateDelayMs":3000,"simulateFailure":false}'
 curl.exe http://localhost:8080/api/admin/stats
 ```
+
+## M7 Strategy Selector and E4 Trace
+
+The standalone Python selector runs outside the Spring `/api` namespace on port `8090`. It consumes per-request booking telemetry from Redis stream `telemetry:requests` and publishes its strategy decision to Redis key `beslutning`. Compose enables selector-driven selection for API instances; direct Spring runs keep the existing `BOOKING_LOCK_STRATEGY` default unless `STRATEGY_SELECTOR_ENABLED=true`.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `SELECTOR_POLICY` | `P0` | `P0`, `P1`, `P2A`, `P2B`, `P2C`, `P3`, or `RANDOM` |
+| `SELECTOR_WINDOW_SECONDS` | `5` | Telemetry aggregation and decision window |
+| `SELECTOR_MINIMUM_DWELL_SECONDS` | `10` | Minimum time between policy-driven switches |
+| `SELECTOR_MINIMUM_DELTA` | `0.05` | Minimum normalized score advantage before switching |
+| `SELECTOR_DECISION_TTL_SECONDS` | `10` | Selector's Redis key TTL; must exceed 3 seconds |
+| `SELECTOR_TARGET_RPS` | `100` | Reward normalization target for successful requests/second |
+| `SELECTOR_LATENCY_CAP_MS` | `5000` | Latency reward cap |
+| `SELECTOR_THRESHOLD_RPS` | `50` | P1 high-load request-rate threshold |
+| `SELECTOR_THRESHOLD_P95_MS` | `500` | P1 high-load P95 threshold |
+| `SELECTOR_THRESHOLD_CONFLICT_RATE` | `0.25` | P1 high-load conflict threshold |
+| `SELECTOR_LINUCB_ALPHA` | `0.5` | P3 LinUCB exploration coefficient |
+| `SELECTOR_RIDGE_LAMBDA` | `1.0` | Ridge regularization used by P2b and P3 |
+
+`P0` holds at `CONSTRAINT` (S4); `P1` switches between `OPTIMISTIC` and `REDIS` using the configured thresholds; `P2A` chooses the best observed mean reward; `P2B` uses a per-arm ridge model; `P2C` is an explicit unimplemented model stub and stays on S4; `P3` is contextual LinUCB; and `RANDOM` uniformly samples safe strategies. Available actions are `OPTIMISTIC`, `PESSIMISTIC`, `CONSTRAINT`, and `REDIS`. The normalized per-window reward is `0.45 × min(successful 2xx/second ÷ target RPS, 1) + 0.35 × (1 − min(P95 ÷ latency cap, 1)) + 0.20 × (1 − 5xx rate)`. HTTP 409 conflicts are reported separately and are not counted as server errors. Switching requires both minimum dwell and minimum score delta.
+
+Each Spring API instance caches the decision for at most 250 ms. A missing, invalid, stale (>3 seconds), or unreachable Redis decision resolves to S4 `CONSTRAINT`; an absent/stale selector therefore cannot silently continue selecting an experimental lock strategy. The selector has read-only status endpoints `GET /health`, `GET /decision`, `GET /telemetry`, and `GET /telemetry/events` on port `8090`.
+
+Choose a policy and start the Compose stack:
+
+```powershell
+$env:SELECTOR_POLICY = "P3"
+docker compose up -d --build
+```
+
+The five-phase E4 k6 trace applies baseline, ramp-up, peak, cool-down, and recovery load. It uses the selector-driven reserve endpoint and releases successful reservations so the seat pool does not drain:
+
+```powershell
+k6 run backend\load\e4_five_phase.js
+```
+
+Adjust phases using `PHASE_SECONDS`, `BASE_VUS`, `RAMP_VUS`, and `PEAK_VUS`; defaults are 60 seconds per phase and 10/100/300 VUs. After a run, export the most recent request samples and compute the offline descriptive hindsight upper bound:
+
+```powershell
+curl.exe -sS "http://localhost:8090/telemetry/events?limit=10000" -o telemetry.json
+python tools\hindsight_oracle.py telemetry.json --window-seconds 5 --output oracle.json
+```
+
+The oracle uses only recorded actions and outcomes. It is an optimistic descriptive upper bound, not a causal counterfactual or evidence that a policy achieved a particular result. M7 implementation is written but its Compose integration, switching behavior, and E4 workload have not been verified here; do not report performance or switching results until measured locally.
 
 ## Database schema
 

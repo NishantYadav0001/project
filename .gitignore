@@ -12,6 +12,7 @@ dist
 dist-ssr
 *.local
 /backend/target/
+/results/
 
 # Editor directories and files
 .vscode/*

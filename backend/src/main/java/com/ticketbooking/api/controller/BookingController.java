@@ -125,7 +125,7 @@ public class BookingController {
             );
         } catch (IllegalArgumentException exception) {
             throw new InvalidBookingRequestException(
-                    "X-Lock-Strategy must be OPTIMISTIC, PESSIMISTIC, or REDIS."
+                    "X-Lock-Strategy must be NAIVE, JVM_LOCAL, OPTIMISTIC, PESSIMISTIC, CONSTRAINT, REDIS, or REDIS_NO_BACKSTOP."
             );
         }
     }

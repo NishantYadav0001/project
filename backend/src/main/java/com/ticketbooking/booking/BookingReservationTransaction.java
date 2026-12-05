@@ -18,6 +18,7 @@ import com.ticketbooking.application.service.SeatUpdatePublisher;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.Instant;
 import java.util.HashSet;
@@ -39,6 +40,7 @@ public class BookingReservationTransaction {
     private final IdempotencyService idempotencyService;
     private final SeatUpdatePublisher seatUpdatePublisher;
     private final java.time.Duration holdDuration;
+    private final JdbcTemplate jdbcTemplate;
 
     public BookingReservationTransaction(
             ShowRepository showRepository,
@@ -49,6 +51,7 @@ public class BookingReservationTransaction {
             IdempotencyKeyLock idempotencyKeyLock,
             IdempotencyService idempotencyService,
             SeatUpdatePublisher seatUpdatePublisher,
+            JdbcTemplate jdbcTemplate,
             @org.springframework.beans.factory.annotation.Value(
                     "${app.booking.hold-duration:PT5M}"
             ) java.time.Duration holdDuration
@@ -62,6 +65,7 @@ public class BookingReservationTransaction {
         this.idempotencyService = idempotencyService;
         this.seatUpdatePublisher = seatUpdatePublisher;
         this.holdDuration = holdDuration;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @Transactional
@@ -104,19 +108,50 @@ public class BookingReservationTransaction {
         Booking booking = bookingRepository.saveAndFlush(new Booking(
                 show, request.userId(), UUID.randomUUID(), expiresAt
         ));
-        seatStateMachine.lockSeats(booking, seats);
+        if (acquisitionMode == LockAcquisitionMode.NAIVE
+                || acquisitionMode == LockAcquisitionMode.NONE) {
+            for (Seat seat : seats) {
+                jdbcTemplate.update("""
+                        UPDATE seats
+                        SET status = 'LOCKED', locked_by = ?, hold_expires_at = ?
+                        WHERE id = ? AND show_id = ?
+                        """,
+                        request.userId(),
+                        java.sql.Timestamp.from(expiresAt),
+                        seat.getId(),
+                        show.getId()
+                );
+                jdbcTemplate.update(
+                        "INSERT INTO booking_seats (booking_id, seat_id) VALUES (?, ?)",
+                        booking.getId(), seat.getId()
+                );
+            }
+        } else if (acquisitionMode == LockAcquisitionMode.CONSTRAINT) {
+            bookingSeatRepository.saveAllAndFlush(
+                    seats.stream().map(seat -> new BookingSeat(booking, seat)).toList()
+            );
+            seatStateMachine.lockSeats(booking, seats);
+            try {
+                seatRepository.saveAllAndFlush(seats);
+            } catch (OptimisticLockingFailureException exception) {
+                throw new SeatAlreadyLockedException(
+                        "One or more requested seats were locked by another booking."
+                );
+            }
+        } else {
+            seatStateMachine.lockSeats(booking, seats);
+            try {
+                seatRepository.saveAllAndFlush(seats);
+            } catch (OptimisticLockingFailureException exception) {
+                throw new SeatAlreadyLockedException(
+                        "One or more requested seats were locked by another booking."
+                );
+            }
 
-        try {
-            seatRepository.saveAllAndFlush(seats);
-        } catch (OptimisticLockingFailureException exception) {
-            throw new SeatAlreadyLockedException(
-                    "One or more requested seats were locked by another booking."
+            bookingSeatRepository.saveAllAndFlush(
+                    seats.stream().map(seat -> new BookingSeat(booking, seat)).toList()
             );
         }
-
-        bookingSeatRepository.saveAllAndFlush(
-                seats.stream().map(seat -> new BookingSeat(booking, seat)).toList()
-        );
 
         BookingReservationResponse response = new BookingReservationResponse(
                 booking.getId(),

@@ -1,7 +1,11 @@
 package com.ticketbooking.common;
 
 public enum LockStrategyType {
+    NAIVE,
+    JVM_LOCAL,
     OPTIMISTIC,
     PESSIMISTIC,
-    REDIS
+    CONSTRAINT,
+    REDIS,
+    REDIS_NO_BACKSTOP
 }

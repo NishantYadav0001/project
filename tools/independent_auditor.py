@@ -74,8 +74,6 @@ def main():
             record = check(connection, args.output)
             print(json.dumps(record), flush=True)
             time.sleep(args.interval)
-        record = check(connection, args.output)
-        print(json.dumps({"final": record}), flush=True)
 
 
 if __name__ == "__main__":

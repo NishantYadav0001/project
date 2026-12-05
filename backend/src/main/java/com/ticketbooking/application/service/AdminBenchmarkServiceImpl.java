@@ -83,7 +83,7 @@ public class AdminBenchmarkServiceImpl implements AdminBenchmarkService {
         jdbcTemplate.update("DELETE FROM seats WHERE show_id = ?", EVENT_ID);
         jdbcTemplate.update("""
                 INSERT INTO seats (show_id, seat_number, status)
-                SELECT ?, 'S' || LPAD(series.seat_number::text, 3, '0'), 'AVAILABLE'
+                SELECT ?, 'S' || LPAD(series.seat_number::text, 5, '0'), 'AVAILABLE'
                 FROM generate_series(1, ?) AS series(seat_number)
                 ON CONFLICT (show_id, seat_number) DO NOTHING
                 """, EVENT_ID, seats);

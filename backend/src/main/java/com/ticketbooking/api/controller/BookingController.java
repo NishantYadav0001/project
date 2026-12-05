@@ -42,6 +42,7 @@ public class BookingController {
     private final BookingReservationService bookingReservationService;
     private final BookingLifecycleService bookingLifecycleService;
     private final LockStrategyType defaultStrategy;
+    private final boolean experimentMode;
 
     public BookingController(
             BookingStrategyFactory strategyFactory,
@@ -49,13 +50,16 @@ public class BookingController {
             BookingReservationService bookingReservationService,
             BookingLifecycleService bookingLifecycleService,
             @Value("${app.booking.default-lock-strategy:OPTIMISTIC}")
-            LockStrategyType defaultStrategy
+            LockStrategyType defaultStrategy,
+            @Value("${app.experiment.mode:false}")
+            boolean experimentMode
     ) {
         this.strategyFactory = strategyFactory;
         this.bookingConfirmationService = bookingConfirmationService;
         this.bookingReservationService = bookingReservationService;
         this.bookingLifecycleService = bookingLifecycleService;
         this.defaultStrategy = defaultStrategy;
+        this.experimentMode = experimentMode;
     }
 
     @PostMapping("/reserve")
@@ -79,6 +83,7 @@ public class BookingController {
             @RequestParam LockStrategyType strategy,
             @Valid @RequestBody LockRequest request
     ) {
+        requireSafeExperimentMode(strategy);
         return strategyFactory.getStrategy(strategy).acquireLock(request);
     }
 
@@ -117,15 +122,30 @@ public class BookingController {
 
     private LockStrategyType resolveStrategy(String requestedStrategy) {
         if (requestedStrategy == null || requestedStrategy.isBlank()) {
-            return defaultStrategy;
+            LockStrategyType strategy = defaultStrategy;
+            requireSafeExperimentMode(strategy);
+            return strategy;
         }
         try {
-            return LockStrategyType.valueOf(
+            LockStrategyType strategy = LockStrategyType.valueOf(
                     requestedStrategy.trim().toUpperCase(Locale.ROOT)
             );
+            requireSafeExperimentMode(strategy);
+            return strategy;
         } catch (IllegalArgumentException exception) {
             throw new InvalidBookingRequestException(
                     "X-Lock-Strategy must be NAIVE, JVM_LOCAL, OPTIMISTIC, PESSIMISTIC, CONSTRAINT, REDIS, or REDIS_NO_BACKSTOP."
+            );
+        }
+    }
+
+    private void requireSafeExperimentMode(LockStrategyType strategy) {
+        if (!experimentMode
+                && (strategy == LockStrategyType.NAIVE
+                || strategy == LockStrategyType.JVM_LOCAL
+                || strategy == LockStrategyType.REDIS_NO_BACKSTOP)) {
+            throw new InvalidBookingRequestException(
+                    strategy + " is experimental and requires EXPERIMENT_MODE=true."
             );
         }
     }

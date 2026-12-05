@@ -111,6 +111,21 @@ public class BookingReservationTransaction {
         if (acquisitionMode == LockAcquisitionMode.NAIVE
                 || acquisitionMode == LockAcquisitionMode.NONE) {
             for (Seat seat : seats) {
+                if (acquisitionMode == LockAcquisitionMode.NAIVE) {
+                    String status = jdbcTemplate.queryForObject(
+                            "SELECT status FROM seats WHERE id = ? AND show_id = ?",
+                            String.class,
+                            seat.getId(),
+                            show.getId()
+                    );
+                    if (!"AVAILABLE".equals(status)) {
+                        throw status.equals("BOOKED")
+                                ? new com.ticketbooking.domain.exception.SeatAlreadyBookedException(
+                                        "Seat " + seat.getId() + " is already booked.")
+                                : new com.ticketbooking.domain.exception.SeatAlreadyLockedException(
+                                        "Seat " + seat.getId() + " is already locked.");
+                    }
+                }
                 jdbcTemplate.update("""
                         UPDATE seats
                         SET status = 'LOCKED', locked_by = ?, hold_expires_at = ?

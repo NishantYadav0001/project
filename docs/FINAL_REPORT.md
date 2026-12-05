@@ -4,12 +4,14 @@
 
 - M1 experiment foundations: configurable seat count, hold TTL, sweeper interval, payment range/failure rate, reset with seats/seed, experiment-only index policy, and independent auditor.
 - M2 missing strategies: S0 NAIVE, S1 JVM_LOCAL, S4 CONSTRAINT, and S5-nb REDIS_NO_BACKSTOP registered behind `X-Lock-Strategy`; focused 50-thread local-lock tests added.
+- Hardening H1-H6: S0 sequential/race behavior, index-on 50-thread contention, 60-second periodic auditor, unsafe-strategy gate, 1000/10000-seat reset, and S5/S5-nb comparability.
 
 ## 2. VERIFIED
 
 - `git --no-pager status --short`: showed only pre-existing README/static/frontend changes plus new milestone files before milestone commits.
 - `mvn -f backend/pom.xml test`: baseline 11 tests passed before edits.
 - `mvn -f backend/pom.xml test`: 13 tests passed after M1/M2 changes.
+- `mvn -f backend/pom.xml test`: 15 tests passed after hardening changes.
 - `mvn -f backend/pom.xml -Dtest=MissingSeatLockStrategiesTest test`: 2 focused missing-strategy tests passed.
 - `python --version`: Python 3.13.14 available.
 - `python -m py_compile tools/independent_auditor.py`: auditor syntax passed.
@@ -23,10 +25,17 @@
 - Final-only auditor: reported 1 violation for show 1/seat 921 with booking IDs 15 and 16.
 - After reset and index re-enable, first `CONSTRAINT` reservation on seat 931 returned 201 and the second returned 409.
 - Final-only auditor after the S4 smoke: reported 0 violations.
+- S0 sequential smoke: first NAIVE reservation returned 201 and the second returned 409.
+- S0 race smoke repeated 20 times with the index off: every repeat had more than one success; success counts ranged from 8 to 10.
+- PESSIMISTIC, OPTIMISTIC, CONSTRAINT, and REDIS each produced exactly 1 x 201 and 49 x 409 in 50-thread index-on smoke; final auditor reported 0 violations.
+- Periodic auditor: 60 JSONL lines in 60 seconds; 0 lines had violations.
+- Live unsafe-strategy gate outside experiment mode: NAIVE, JVM_LOCAL, and REDIS_NO_BACKSTOP all returned HTTP 400.
+- Clean rerun 1000-seat reset: 1000 seats in 137.053 ms.
+- Clean rerun 10000-seat reset: 10000 seats in 185.735 ms.
+- Corrected 3-digit LPAD seat formatting to 5 digits to prevent 1000/10000 seat collisions.
 
 ## 3. WRITTEN BUT NOT VERIFIED
 
-- Periodic every-second auditor execution was not left running for a sustained run.
 - Docker Compose multi-instance and nginx deployment remain outside M1/M2.
 - Full k6 load experiments, Zipf distributions, fault injection, ASAS, M8 analysis, and M9 remain unimplemented.
 - The S5-nb implementation has Redis locking but no JPA/DB state backstop; no real cross-instance smoke was run.

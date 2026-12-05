@@ -54,7 +54,7 @@ public class DataSeeder implements CommandLineRunner {
 
             jdbcTemplate.update("""
                     INSERT INTO seats (show_id, seat_number, status)
-                    SELECT 1, 'S' || LPAD(series.seat_number::text, 3, '0'), 'AVAILABLE'
+                    SELECT 1, 'S' || LPAD(series.seat_number::text, 5, '0'), 'AVAILABLE'
                     FROM generate_series(1, ?) AS series(seat_number)
                     ON CONFLICT (show_id, seat_number) DO NOTHING
                     """, seatCount);

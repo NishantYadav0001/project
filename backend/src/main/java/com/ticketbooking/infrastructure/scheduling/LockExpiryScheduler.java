@@ -13,7 +13,7 @@ public class LockExpiryScheduler {
         this.bookingExpiryService = bookingExpiryService;
     }
 
-    @Scheduled(fixedRate = 30000)
+    @Scheduled(fixedDelayString = "${app.booking.sweeper-interval-ms:30000}")
     public void expireStaleLocks() {
         bookingExpiryService.expireExpiredBookings();
     }

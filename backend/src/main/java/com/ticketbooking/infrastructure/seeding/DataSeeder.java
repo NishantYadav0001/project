@@ -4,18 +4,23 @@ import org.springframework.boot.CommandLineRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.beans.factory.annotation.Value;
 
 @Component
 public class DataSeeder implements CommandLineRunner {
 
-    private static final int SEAT_COUNT = 50;
-
     private final JdbcTemplate jdbcTemplate;
     private final TransactionTemplate transactionTemplate;
+    private final int seatCount;
 
-    public DataSeeder(JdbcTemplate jdbcTemplate, TransactionTemplate transactionTemplate) {
+    public DataSeeder(
+            JdbcTemplate jdbcTemplate,
+            TransactionTemplate transactionTemplate,
+            @Value("${app.seat-count:50}") int seatCount
+    ) {
         this.jdbcTemplate = jdbcTemplate;
         this.transactionTemplate = transactionTemplate;
+        this.seatCount = seatCount;
     }
 
     @Override
@@ -52,7 +57,7 @@ public class DataSeeder implements CommandLineRunner {
                     SELECT 1, 'S' || LPAD(series.seat_number::text, 3, '0'), 'AVAILABLE'
                     FROM generate_series(1, ?) AS series(seat_number)
                     ON CONFLICT (show_id, seat_number) DO NOTHING
-                    """, SEAT_COUNT);
+                    """, seatCount);
         });
     }
 }

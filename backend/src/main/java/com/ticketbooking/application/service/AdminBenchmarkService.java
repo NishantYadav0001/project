@@ -6,5 +6,9 @@ public interface AdminBenchmarkService {
 
     BenchmarkStats resetBenchmarkData();
 
+    BenchmarkStats resetBenchmarkData(int seats, long seed);
+
     BenchmarkStats getStats();
+
+    boolean setUniqueIndexEnabled(boolean enabled);
 }

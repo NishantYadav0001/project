@@ -23,17 +23,25 @@ spring:
     baseline-description: legacy-schema
 
 app:
+  experiment:
+    mode: ${EXPERIMENT_MODE:false}
+  seat-count: ${SEAT_COUNT:50}
+  seed: ${EXPERIMENT_SEED:0}
   redis:
     address: ${REDIS_URL:redis://localhost:6379}
   booking:
     hold-duration: ${BOOKING_HOLD_DURATION:PT5M}
     checkout-delay: ${BOOKING_CHECKOUT_DELAY:200ms}
+    sweeper-interval-ms: ${BOOKING_SWEEPER_INTERVAL_MS:30000}
     default-lock-strategy: ${BOOKING_LOCK_STRATEGY:REDIS}
   locking:
     wait-time: ${SEAT_LOCK_WAIT_TIME:PT2S}
     redis-lease: ${SEAT_LOCK_REDIS_LEASE:PT10S}
   payment:
     delay: ${MOCK_PAYMENT_DELAY:200ms}
+    delay-min-ms: ${MOCK_PAYMENT_DELAY_MIN_MS:200}
+    delay-max-ms: ${MOCK_PAYMENT_DELAY_MAX_MS:800}
+    failure-rate: ${MOCK_PAYMENT_FAILURE_RATE:0.0}
   event-cache:
     ttl: ${EVENT_CATALOG_CACHE_TTL:PT5M}
   sse:

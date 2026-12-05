@@ -6,6 +6,7 @@ import com.ticketbooking.domain.exception.PaymentFailedException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -13,6 +14,7 @@ import java.util.UUID;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.ThreadLocalRandom;
 
 @Service
 public class MockPaymentService implements PaymentService {
@@ -21,6 +23,9 @@ public class MockPaymentService implements PaymentService {
 
     private final Duration defaultDelay;
     private final long maximumDelayMs;
+    private final long minimumDelayMs;
+    private final long maximumRandomDelayMs;
+    private final double failureRate;
     private final ConcurrentMap<Long, PaymentReceipt> successfulPayments = new ConcurrentHashMap<>();
     private final ConcurrentMap<Long, Object> paymentMonitors = new ConcurrentHashMap<>();
     private final Set<String> refundedReferences = ConcurrentHashMap.newKeySet();
@@ -29,8 +34,22 @@ public class MockPaymentService implements PaymentService {
             @Value("${app.payment.delay:200ms}") Duration defaultDelay,
             @Value("${app.payment.max-delay-ms:30000}") long maximumDelayMs
     ) {
+        this(defaultDelay, maximumDelayMs, 200, 800, 0.0);
+    }
+
+    @Autowired
+    public MockPaymentService(
+            @Value("${app.payment.delay:200ms}") Duration defaultDelay,
+            @Value("${app.payment.max-delay-ms:30000}") long maximumDelayMs,
+            @Value("${app.payment.delay-min-ms:200}") long minimumDelayMs,
+            @Value("${app.payment.delay-max-ms:800}") long maximumRandomDelayMs,
+            @Value("${app.payment.failure-rate:0.0}") double failureRate
+    ) {
         this.defaultDelay = defaultDelay;
         this.maximumDelayMs = maximumDelayMs;
+        this.minimumDelayMs = minimumDelayMs;
+        this.maximumRandomDelayMs = maximumRandomDelayMs;
+        this.failureRate = failureRate;
     }
 
     @Override
@@ -46,10 +65,21 @@ public class MockPaymentService implements PaymentService {
             if (existing != null) {
                 return existing;
             }
-            if (simulateFailure) {
+            if (simulateFailure
+                    || ThreadLocalRandom.current().nextDouble() < failureRate) {
                 throw new PaymentFailedException("Mock payment was declined.");
             }
-            long delayMs = simulateDelayMs == null ? defaultDelay.toMillis() : simulateDelayMs;
+            long delayMs;
+            if (simulateDelayMs != null) {
+                delayMs = simulateDelayMs;
+            } else if (minimumDelayMs == maximumRandomDelayMs) {
+                delayMs = minimumDelayMs;
+            } else {
+                delayMs = ThreadLocalRandom.current().nextLong(
+                        minimumDelayMs,
+                        maximumRandomDelayMs + 1
+                );
+            }
             if (delayMs < 0 || delayMs > maximumDelayMs) {
                 throw new InvalidBookingRequestException(
                         "simulateDelayMs must be between 0 and " + maximumDelayMs + "."
